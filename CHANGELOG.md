@@ -34,6 +34,7 @@
 - 新增课程入口诊断日志，记录状态流转但不记录输入内容；长按「我的」底部版本号可查看、复制和清空（开发快照，需在 Android 实机验证）。
 - 设置 › 诊断 新增「MCP 调试服务」：可修改端口（默认 8739），开启后显示局域网地址与访问令牌；提供 app_info、log_list、network_log_list、module_list/get/validate/save/remove/set_enabled/search、source_list 等工具，供局域网内的 MCP 客户端在线调试站源模块（开发快照，需在 Android 实机验证）。
 - 引擎新增 `module.request` 诊断事件，记录站源请求路径与 HTTP 状态，配合 MCP 的 network_log_list 定位模块接口问题。
+- 模块版本比较支持 `1.0.2-beta` 这类预发布后缀：本地补丁版本不会挡住上游正式版的更新。
 
 ## 2.0.4+116
 

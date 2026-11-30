@@ -745,6 +745,8 @@ curl -s http://192.168.6.99:8739/mcp \
 3. `module_search {"source":"<id>","keyword":"…"}` 直接看引擎返回的错误
 4. `module_get` 拉源码，改完 `module_validate` → `module_save` → 再 `module_search`
 
+本地补丁版本用预发布后缀（如 `1.0.2-beta`）：版本比较按 semver 规则，`1.0.1 < 1.0.2-beta < 1.0.2`，上游正式版发布后会自动覆盖本地补丁，不会像同号版本那样挡住更新。Dart 侧在 `isNewerModuleVersion`，Go 侧在 `newerModuleVersion`，两处规则必须保持一致。
+
 实例（2026-12-01）：`huangguoai` 1.0.1 的 `api()` 走 `POST /api/edge/request`，站点返回 `503 接口已停用`；直连 `/api/videos/category/...`、`/api/search`、`/api/ranks/...` 仍然返回 200（结构同为 `{data,status,msg}`），因此表现为“分类能看见、列表和搜索全空”。本机实测：`module_search huangguoai` 报“已尝试 16 个域名，最后错误 HTTP 503”，`network_log_list {"source":"huangguoai"}` 能看到 `TEXT /api/edge/request`。
 
 修法（约 4 行，改 `main.js` 的 `api()`）：

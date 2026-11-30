@@ -77,22 +77,58 @@ class ModuleStore {
   final String warning;
 }
 
-bool isNewerModuleVersion(String latest, String installed) {
-  List<int>? parse(String version) {
-    final parts = version.split('.').map(int.tryParse).toList();
-    return parts.length == 3 && !parts.contains(null)
-        ? parts.cast<int>()
-        : null;
+final _moduleVersionPattern = RegExp(
+  r'^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$',
+);
+
+class _ModuleVersion {
+  const _ModuleVersion(this.core, this.pre);
+
+  final List<int> core;
+  final List<String>? pre;
+
+  static _ModuleVersion? parse(String version) {
+    final match = _moduleVersionPattern.firstMatch(version.trim());
+    if (match == null) return null;
+    return _ModuleVersion([
+      int.parse(match.group(1)!),
+      int.parse(match.group(2)!),
+      int.parse(match.group(3)!),
+    ], match.group(4)?.split('.'));
   }
 
-  final next = parse(latest);
-  final current = parse(installed);
-  if (next == null) return false;
-  if (current == null) return latest != installed;
-  for (var index = 0; index < 3; index++) {
-    if (next[index] != current[index]) return next[index] > current[index];
+  int compareTo(_ModuleVersion other) {
+    for (var index = 0; index < 3; index++) {
+      final difference = core[index].compareTo(other.core[index]);
+      if (difference != 0) return difference;
+    }
+    final left = pre;
+    final right = other.pre;
+    if (left == null && right == null) return 0;
+    if (left == null) return 1;
+    if (right == null) return -1;
+    final length = left.length < right.length ? left.length : right.length;
+    for (var index = 0; index < length; index++) {
+      final leftNumber = int.tryParse(left[index]);
+      final rightNumber = int.tryParse(right[index]);
+      final difference = switch ((leftNumber, rightNumber)) {
+        (final a?, final b?) => a.compareTo(b),
+        (null, _?) => -1,
+        (_?, null) => 1,
+        _ => left[index].compareTo(right[index]),
+      };
+      if (difference != 0) return difference;
+    }
+    return left.length.compareTo(right.length);
   }
-  return false;
+}
+
+bool isNewerModuleVersion(String latest, String installed) {
+  final next = _ModuleVersion.parse(latest);
+  if (next == null) return false;
+  final current = _ModuleVersion.parse(installed);
+  if (current == null) return latest.trim() != installed.trim();
+  return next.compareTo(current) > 0;
 }
 
 Map<String, String> get moduleCapabilityNames => {

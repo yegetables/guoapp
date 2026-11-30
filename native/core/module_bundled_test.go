@@ -118,8 +118,15 @@ func TestNewerModuleVersion(t *testing.T) {
 		{"1.10.0", "1.9.9", true},
 		{"1.0.0", "1.0.0", false},
 		{"1.0.0", "1.0.1", false},
-		{"1.0.0", "dev", false},
+		{"1.0.0", "dev", true},
+		{"dev", "dev", false},
 		{"latest", "1.0.0", false},
+		{"1.0.2", "1.0.2-beta", true},
+		{"1.0.2-beta", "1.0.1", true},
+		{"1.0.2-beta", "1.0.2-beta", false},
+		{"1.0.2-beta.2", "1.0.2-beta", true},
+		{"1.0.2-beta", "1.0.2-beta.2", false},
+		{"1.0.1", "1.0.2-beta", false},
 	}
 	for _, item := range cases {
 		if got := newerModuleVersion(item.candidate, item.current); got != item.newer {
