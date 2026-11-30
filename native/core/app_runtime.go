@@ -99,6 +99,7 @@ type nativeInput struct {
 	File            string                  `json:"file"`
 	URL             string                  `json:"url"`
 	Token           string                  `json:"token"`
+	Script          string                  `json:"script"`
 }
 
 type nativeCatalogResult struct {
@@ -402,6 +403,8 @@ func nativeDispatch(input nativeInput) (any, error) {
 		return engine.moduleStore(ctx)
 	case "prepareModule":
 		return engine.prepareModule(ctx, input.File, input.URL, input.Source, input.Bundled)
+	case "convertHgHub":
+		return engine.convertHgHub(input.Script)
 	case "installModule":
 		return engine.installModule(input.Token)
 	case "uninstallModule":

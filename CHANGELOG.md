@@ -2,6 +2,12 @@
 
 每个版本一节，标题为 `pubspec.yaml` 中的完整版本号。发布工作流会把对应一节写入 GitHub Release 说明。
 
+## 2.0.6-beta+120
+
+- 新增 HGhub（HPP 1.0）插件导入：模块 › 手动 › 导入 HGhub 插件，支持订阅清单和单个 .js，转换成本地模块（开发快照，需在 Android 实机验证）。
+- 模块运行时支持 async 函数与 Promise，新增 host.digest（md5/sha1/sha256）与 HTML 选择器适配。
+- MCP 新增 module_import_hghub 工具，可在局域网内直接导入并验证 HGhub 插件。
+
 ## 2.0.6-beta+119
 
 - 基于上游 2.0.5+117。

@@ -99,6 +99,10 @@ func (engine *nativeEngine) prepareModule(ctx context.Context, file, address, in
 	if err := moduleConflict(module.manifest); err != nil {
 		return nativeModuleInfo{}, err
 	}
+	return engine.stageModulePackage(raw, module.manifest)
+}
+
+func (engine *nativeEngine) stageModulePackage(raw []byte, manifest ModuleManifest) (nativeModuleInfo, error) {
 	folder := filepath.Join(engine.cacheDirectory, modulePackageFolder)
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return nativeModuleInfo{}, err
@@ -113,12 +117,12 @@ func (engine *nativeEngine) prepareModule(ctx context.Context, file, address, in
 	}
 	token := make([]byte, 16)
 	_, _ = rand.Read(token)
-	info := moduleInfo(module.manifest)
+	info := moduleInfo(manifest)
 	info.Token = hex.EncodeToString(token)
 	if err := os.WriteFile(filepath.Join(folder, info.Token+".zip"), raw, 0o600); err != nil {
 		return nativeModuleInfo{}, err
 	}
-	if installed, err := readModule(filepath.Join(engine.downloader.moduleRoot(), module.manifest.ID)); err == nil {
+	if installed, err := readModule(filepath.Join(engine.downloader.moduleRoot(), manifest.ID)); err == nil {
 		info.Installed, info.Previous = true, installed.manifest.Version
 	}
 	return info, nil

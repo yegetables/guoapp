@@ -15,6 +15,8 @@ import '../../source_account.dart';
 import '../../source_modules.dart';
 import '../app_scope.dart';
 import '../settings/settings_rows.dart';
+import '../../hghub/hghub_import.dart';
+import 'hghub_import_dialog.dart';
 import 'lan_transfer_dialog.dart';
 import 'module_install.dart';
 import '../settings/source_account_view.dart';
@@ -248,9 +250,45 @@ class _ModulesPageState extends State<ModulesPage>
       builder: (_) => const _AddressDialog(),
     );
     if (address == null || address.isEmpty) return;
+    if (HgHubImporter.looksLikePlugin(address)) {
+      await _installHgHub(initial: address);
+      return;
+    }
     await _run(
       () async => _install(await _repository.prepareModule(url: address)),
     );
+  }
+
+  Future<void> _installHgHub({String initial = ''}) async {
+    final plugins = await showHgHubImportDialog(context, initial: initial);
+    if (plugins == null || plugins.isEmpty || !mounted) return;
+    await _run(() async {
+      final failures = <String>[];
+      var imported = 0;
+      for (final plugin in plugins) {
+        final label = plugin.name.isEmpty ? plugin.url : plugin.name;
+        try {
+          final source = await HgHubImporter.source(plugin.url);
+          final module = await _repository.convertHgHub(source);
+          final warning = await applyModuleInstall(_repository, _store, module);
+          imported++;
+          if (warning != null) failures.add(warning);
+        } catch (failure) {
+          failures.add('$label：$failure');
+        }
+      }
+      if (failures.isEmpty) {
+        _show(tr('已导入 {0} 个 HGhub 插件', ['$imported']));
+      } else {
+        _show(
+          tr('已导入 {0} 个，失败 {1} 个：{2}', [
+            '$imported',
+            '${failures.length}',
+            failures.join('；'),
+          ]),
+        );
+      }
+    });
   }
 
   Future<void> _installLan() async {
@@ -533,6 +571,16 @@ class _ModulesPageState extends State<ModulesPage>
             title: tr('输入下载地址'),
             enabled: enabled,
             onTap: enabled ? _installAddress : null,
+          ),
+        ],
+      ),
+      GroupCard(
+        children: [
+          SettingsTile(
+            title: tr('导入 HGhub 插件'),
+            subtitle: tr('粘贴 HGhub 订阅清单或单个插件 .js 地址，转换成本地模块'),
+            enabled: enabled,
+            onTap: enabled ? _installHgHub : null,
           ),
         ],
       ),

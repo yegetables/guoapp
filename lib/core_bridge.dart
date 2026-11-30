@@ -195,6 +195,8 @@ abstract class AppRepository {
     String indexed = '',
     bool bundled = false,
   }) async => throw AppFailure(tr('当前环境不支持安装模块'));
+  Future<SourceModule> convertHgHub(String source) async =>
+      throw AppFailure(tr('当前环境不支持 HGhub 导入'));
   Future<String> installModule(String token) async =>
       throw AppFailure(tr('当前环境不支持安装模块'));
   Future<void> uninstallModule(String id) async =>
@@ -1037,6 +1039,14 @@ class NativeRepository extends AppRepository {
         'source': indexed,
         'bundled': bundled,
       }),
+    );
+  }
+
+  @override
+  Future<SourceModule> convertHgHub(String source) async {
+    _adminPermission();
+    return SourceModule.fromJson(
+      await _call({'action': 'convertHgHub', 'script': source}),
     );
   }
 

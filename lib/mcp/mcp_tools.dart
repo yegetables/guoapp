@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import '../app_build.dart';
 import '../core_bridge.dart';
 import '../diary_service.dart';
+import '../hghub/hghub_import.dart';
 import '../local_store.dart';
 import '../models.dart';
 import '../source_modules.dart';
@@ -188,6 +189,17 @@ class McpTools {
         'limit': {'type': 'integer', 'minimum': 1, 'maximum': 50},
       }),
       run: _moduleSearch,
+    ),
+    McpTool(
+      name: 'module_import_hghub',
+      description:
+          '把 HGhub 订阅清单或单个插件 .js 转成 guoapp 模块并安装。传 url（清单或 .js），或直接传 source。',
+      schema: _object({
+        'url': {'type': 'string'},
+        'source': {'type': 'string'},
+        'enabled': {'type': 'boolean', 'default': true},
+      }),
+      run: _importHgHub,
     ),
     McpTool(
       name: 'source_list',
@@ -564,6 +576,51 @@ class McpTools {
         },
     ],
   };
+
+  Future<Object?> _importHgHub(Map<String, Object?> arguments) async {
+    final url = _text(arguments, 'url');
+    final source = _text(arguments, 'source');
+    final enable = _flag(arguments, 'enabled');
+    final targets = <({String label, String source})>[];
+    if (source.isNotEmpty) {
+      targets.add((label: url.isEmpty ? 'source' : url, source: source));
+    } else if (url.isNotEmpty) {
+      if (HgHubImporter.looksLikePlugin(url)) {
+        targets.add((label: url, source: await HgHubImporter.source(url)));
+      } else {
+        for (final ref in await HgHubImporter.subscription(url)) {
+          targets.add((
+            label: ref.name.isEmpty ? ref.url : ref.name,
+            source: await HgHubImporter.source(ref.url),
+          ));
+        }
+      }
+    } else {
+      throw const McpToolFailure('需要 url 或 source');
+    }
+    final imported = <Map<String, Object?>>[];
+    final failed = <Map<String, Object?>>[];
+    for (final target in targets) {
+      try {
+        final prepared = await repository.convertHgHub(target.source);
+        final id = await repository.installModule(prepared.token);
+        var enabled = store.sourceEnabled(id);
+        if (enable) {
+          await store.setSourceEnabled(id, true);
+          enabled = store.sourceEnabled(id);
+        }
+        imported.add({
+          'id': id,
+          'name': prepared.name,
+          'version': prepared.version,
+          'enabled': enabled,
+        });
+      } catch (failure) {
+        failed.add({'target': target.label, 'error': '$failure'});
+      }
+    }
+    return {'imported': imported, 'failed': failed};
+  }
 
   Future<String> _supportDirectory() async =>
       (await getApplicationSupportDirectory()).path;

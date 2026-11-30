@@ -25,7 +25,7 @@ var moduleInvoker = goja.MustCompile("module-invoker", `(function(exports) {
 		var target = exports[name];
 		if (typeof target !== "function") throw new Error("模块未导出函数 " + name);
 		var result = target.apply(exports, JSON.parse(encoded));
-		if (result instanceof Promise) throw new Error("模块函数 " + name + " 不能是异步函数");
+		if (result instanceof Promise) return result;
 		return JSON.stringify(result === undefined ? null : result);
 	};
 })`, true)
@@ -288,7 +288,63 @@ func (p *jsProvider) call(ctx context.Context, function string, result any, argu
 	if err != nil {
 		return moduleError(ctx, err)
 	}
-	return json.Unmarshal([]byte(value.String()), result)
+	value, err = settleModuleValue(instance.vm, value)
+	if err != nil {
+		return moduleError(ctx, err)
+	}
+	if text, ok := value.Export().(string); ok {
+		return json.Unmarshal([]byte(text), result)
+	}
+	if goja.IsUndefined(value) || goja.IsNull(value) {
+		return json.Unmarshal([]byte("null"), result)
+	}
+	jsonObject := instance.vm.Get("JSON").ToObject(instance.vm)
+	stringify, ok := goja.AssertFunction(jsonObject.Get("stringify"))
+	if !ok {
+		return errors.New("模块返回结果无法序列化")
+	}
+	encodedResult, err := stringify(goja.Undefined(), value)
+	if err != nil {
+		return moduleError(ctx, err)
+	}
+	return json.Unmarshal([]byte(encodedResult.String()), result)
+}
+
+func settleModuleValue(vm *goja.Runtime, value goja.Value) (goja.Value, error) {
+	promise, ok := value.Export().(*goja.Promise)
+	if !ok {
+		return value, nil
+	}
+	for attempt := 0; attempt < 8 && promise.State() == goja.PromiseStatePending; attempt++ {
+		if _, err := vm.RunString("0"); err != nil {
+			return nil, err
+		}
+	}
+	switch promise.State() {
+	case goja.PromiseStateFulfilled:
+		return promise.Result(), nil
+	case goja.PromiseStateRejected:
+		return nil, fmt.Errorf("模块异步调用失败：%s", modulePromiseError(promise.Result()))
+	default:
+		return nil, errors.New("模块异步调用未完成")
+	}
+}
+
+func modulePromiseError(value goja.Value) string {
+	if value == nil {
+		return "未知错误"
+	}
+	if object, ok := value.(*goja.Object); ok {
+		message := object.Get("message")
+		if message != nil && !goja.IsUndefined(message) && !goja.IsNull(message) {
+			code := object.Get("code")
+			if code != nil && !goja.IsUndefined(code) && !goja.IsNull(code) {
+				return code.String() + ": " + message.String()
+			}
+			return message.String()
+		}
+	}
+	return value.String()
 }
 
 func moduleError(ctx context.Context, err error) error {

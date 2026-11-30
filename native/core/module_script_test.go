@@ -157,7 +157,7 @@ module.exports = {
     if (force) for (;;) {}
     return [];
   },
-  detail: async function () {},
+  detail: async function () { return { drama: { title: "异步" }, chapters: [] }; },
 };`)
 	module, err := readModule(directory)
 	if err != nil {
@@ -172,8 +172,8 @@ module.exports = {
 	if _, err := p.Categories(context.Background(), false); err != nil {
 		t.Fatalf("instance unusable after interrupt: %v", err)
 	}
-	if _, _, err := p.Detail(context.Background(), "x"); err == nil || !strings.Contains(err.Error(), "异步") {
-		t.Fatalf("async function error = %v", err)
+	if drama, _, err := p.Detail(context.Background(), "x"); err != nil || drama.Title != "异步" {
+		t.Fatalf("async function = %+v, %v", drama, err)
 	}
 	if _, _, err := p.CatalogPage(context.Background(), 1, ""); err == nil || !strings.Contains(err.Error(), "未导出") {
 		t.Fatalf("missing export error = %v", err)

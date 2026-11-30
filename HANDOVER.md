@@ -765,3 +765,54 @@ function api(path) {
 ```
 
 用 Go 核心对改后的包实测：`CatalogPage` 24 条、`Search("总裁")` 20 条，均无错误。本地包用 `module_save` 装成 1.0.2 会挡住上游同号更新，建议优先推 `guoapp-modules/huangguoai`，本地验证完再移除本地包。
+
+---
+
+## 16. HGhub 插件导入（HPP 1.0）
+
+外部插件仓库：<https://github.com/brady2037/hghub-plugin>、<https://github.com/CoderL98/hghub-plugins>。
+
+### 16.1 入口与流程
+
+- `模块 › 手动 › 导入 HGhub 插件`，粘贴订阅清单（`manifest.json`）或单个 `.js` 地址
+- 订阅清单格式：`{name, description, plugins:[{id,name,version,url}]}`，相对地址按清单 URL 解析
+- 转换在 Go core 完成（action `convertHgHub`），产物是普通 guoapp 模块（zip：`manifest.json` + `main.js`），走现有 `prepareModule`/`installModule` 流程
+- 也可以用 MCP 的 `module_import_hghub {url|source}` 远程导入并立刻验证
+
+### 16.2 转换规则
+
+- ESM → CommonJS：`export const meta` → `const __meta`，`export default` → `const __factory`；出现其它 `import`/`export` 直接拒绝
+- meta 由 goja 执行后取出（不写自定义解析器），能力键由 `__factory(stub)` 的返回值判断
+- 模块 id：`hghub-` + 规范化后的插件 id（小写、非法字符转 `-`、最长 32）
+- hosts：`meta.linkDomains` + 源码里的 URL 字面量；`linkDomains` 同时写进 `hostSuffixes`，为将来的线路发现预留
+- 生成的 `main.js` = `hghub_adapter.js` + 改写后的插件源码 + `module.exports = __guoappHgHub(host, __meta, __factory)`
+
+### 16.3 适配层（`native/core/hghub_adapter.js`）
+
+| HPP | guoapp host |
+|---|---|
+| `hg.http.fetch` | `host.fetch`（默认头取 `meta.defaultHeaders`，支持 query/responseType json） |
+| `hg.storage.get/set/remove`（含 ttlSec） | `host.cacheGet/cacheSet` |
+| `hg.codec` | `host.utf8Encode/hexEncode/base64Encode` 等 |
+| `hg.crypto.digest` | 新增 `host.digest` |
+| `hg.crypto.randomUUID` | `host.randomBytes` |
+| `hg.html.parse` + `first/select/find/text/attr` | `host.parseHtml` 的树 + 适配层里的简易选择器（标签/id/class/属性、空格与 `>` 组合、逗号分组） |
+| `hg.endpoint.current` | 先读 `host.preferredSite()`，没有就用 `endpoints.list()` 的第一个并缓存在实例里；将来加线路管理不用改适配层 |
+| `hg.PluginError` | 保留 code 的 Error |
+
+能力映射：`catalog.getCategories/list` → `categories/catalogPage`，`search.search` → `search`，`media.getDetail` → `detail`，`media.resolvePlayback` → `resolveMedia`。分页游标按 `page → next` 缓存在适配层实例里。
+
+传给插件的 `ctx` 是 `{requestId, deadline: null, signal: null}`：不少插件用 `ctx.deadline === null` 判断“无总预算”，传 0 会被当成已超时（黄果短剧就是这样）。
+
+### 16.4 已知限制
+
+- 封面带 `transform`（AES-CBC）时直接丢弃，显示为无封面；封面链路在 core 里下载到文件，没有变换钩子
+- 动态发现的镜像域名不在 `hosts` 里，请求会被拒绝（黄果会退回主站）
+- `HPP 的 home/feed/comments` 不映射，只提供分类、搜索、详情、播放
+- 插件执行在现有模块沙箱内，域名白名单与模块相同
+- 个别站点会对本机 IP 返回 403（实测 4kav 的搜索），属于站点风控，不是适配层问题
+
+### 16.5 模块运行时变化
+
+- `jsProvider.call` 现在会解包 Promise（`settleModuleValue`），所以模块函数可以是 async；原有同步模块不受影响
+- 新增 host 工具 `digest(algorithm, bytes)`（md5/sha1/sha256）
