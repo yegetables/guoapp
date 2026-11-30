@@ -1,7 +1,7 @@
 # guoapp 交接记录（青禾学堂外壳版）
 
 > 最后更新：2026-12-01
-> 代码状态：`main` @ `83fd7c7` + 本地未提交的伪装改动
+> 代码状态：`main`（上游基线 `83fd7c7`），本 fork 改动已提交并推送到 `origin`
 > 版本：`2.0.5+117`
 > 工具链：Flutter 3.47.9 / Dart 3.13.7 / Gradle 9.3.1 / AGP 9.1.0 / JDK 17（Gradle daemon 使用 JBR 25）
 > 参考项目（**只读，不在本机保留**）：[qinghe-xuetang](https://github.com/yegetables/qinghe-xuetang)
