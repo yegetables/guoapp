@@ -2,7 +2,7 @@
 
 > 最后更新：2026-12-01
 > 代码状态：`main`（上游基线 `f0d3c2a`，即上游 tag `app-v2.0.5-117`），本 fork 改动已提交并推送到 `origin`
-> 版本：`2.0.6-beta+118`
+> 版本：`2.0.6-beta+119`
 > 工具链：Flutter 3.47.9 / Dart 3.13.7 / Gradle 9.3.1 / AGP 9.1.0 / JDK 17（Gradle daemon 使用 JBR 25）
 > 参考项目（**只读，不在本机保留**）：[qinghe-xuetang](https://github.com/yegetables/qinghe-xuetang)
 
@@ -91,11 +91,11 @@
 ### 2.2 已构建产物
 
 ```
-~/Work/guoapp/dist/android/guoapp-2.0.6-beta+118-arm64-v8a.apk
+~/Work/guoapp/dist/android/guoapp-2.0.6-beta+119-arm64-v8a.apk
 ```
 
 - 包名 `com.pornshop.player`
-- versionCode `2118`（base 是 118，`2118` 是 arm64 split 的 ABI 偏移，见 §6.1），versionName `2.0.6-beta`
+- versionCode `2119`（base 是 119，`2119` 是 arm64 split 的 ABI 偏移，见 §6.1），versionName `2.0.6-beta`
 - minSdk 24，targetSdk 36
 - 应用名「青禾学堂」
 - 签名证书 SHA-256：`A9:22:6E:7E:5F:AE:F6:A2:7E:34:FA:5C:09:30:A5:9E:F0:B5:05:76:E3:F9:92:7C:2B:24:F5:0F:2B:E1:AE:1C`
@@ -293,8 +293,10 @@ export FLUTTER_STORAGE_BASE_URL=https://storage.flutter-io.cn
 
 ```bash
 cd ~/Work/guoapp
-python3 scripts/build_android.py --abi arm64-v8a
+BUNDLED_MODULES=bundled-modules/hongguo python3 scripts/build_android.py --abi arm64-v8a
 ```
+
+内置模块：红果来自**私有仓库** `guoapp-modules/hongguo`，本机没有 deploy key，直接 clone 会失败；官方的安装包里带着同一份明文模块（`lib/arm64-v8a/libduanju_core.so` 的 `bundled/hongguo/{manifest.json,main.js}`，当前 1.0.9），可以从中提取后放进 `bundled-modules/hongguo/`（该目录已 gitignore，不会进仓库），再由 `BUNDLED_MODULES` 嵌入。不设这个环境变量时，本地包**不含红果**。
 
 可选 ABI：`arm64-v8a`、`armeabi-v7a`、`x86_64`，可重复传多个 `--abi`。
 
@@ -371,7 +373,7 @@ SDK 的 zip 也可以用 aria2 手动下载后解压到 `/opt/android-sdk`：
 | namespace | `com.guoapp`（不改） |
 | 应用名 | 青禾学堂 |
 | versionName | 2.0.6-beta |
-| versionCode | 2118（arm64-v8a；base 118 = `2*1000+118`，旧青禾是 43） |
+| versionCode | 2119（arm64-v8a；base 119 = `2*1000+119`，旧青禾是 43） |
 | minSdk / targetSdk | 24 / 36 |
 | 签名证书 | `CN=Qinghe Xuetang, OU=SelfUse, O=Local, L=Local, ST=Local, C=CN` |
 | 证书 SHA-256 | `A9:22:6E:7E:5F:AE:F6:A2:7E:34:FA:5C:09:30:A5:9E:F0:B5:05:76:E3:F9:92:7C:2B:24:F5:0F:2B:E1:AE:1C` |
@@ -482,7 +484,7 @@ flutter test --dart-define=DISABLE_REMOTE_IMAGES=true
 ### 8.2 APK 静态验证
 
 ```bash
-APK=dist/android/guoapp-2.0.6-beta+118-arm64-v8a.apk
+APK=dist/android/guoapp-2.0.6-beta+119-arm64-v8a.apk
 /opt/android-sdk/build-tools/36.0.0/aapt2 dump badging "$APK" | grep -E "^package|application-label:|targetSdk|native-code"
 /opt/android-sdk/build-tools/36.0.0/apksigner verify --print-certs "$APK" | grep -E "DN|SHA-256"
 ```
@@ -517,7 +519,7 @@ APK=dist/android/guoapp-2.0.6-beta+118-arm64-v8a.apk
 ```bash
 export PATH=/opt/android-sdk/platform-tools:$PATH
 adb devices -l
-adb -s <serial> install -r dist/android/guoapp-2.0.6-beta+118-arm64-v8a.apk
+adb -s <serial> install -r dist/android/guoapp-2.0.6-beta+119-arm64-v8a.apk
 adb -s <serial> uninstall com.pornshop.player
 ```
 
@@ -583,6 +585,7 @@ upstream  https://github.com/Xanerix/guoapp.git     # 上游，只 fetch
    - [ ] `README.md` 的 fork 说明保留
 7. 版本与日志：**fork 版本永远夹在上游最新版本和下一个版本之间，绝不占用上游的版本号**。约定：上游最新为 `X.Y.Z` 时，fork 用 `X.Y.(Z+1)-beta+N`（例：上游 `2.0.5+117` → fork `2.0.6-beta+118`；同步到上游 2.0.6 后改成 `2.0.7-beta+119`）。把同步内容和 fork 改动写进该版本的 CHANGELOG，未实机验证的标「开发快照」。
    - 上游 tag 与 fork 自己的 `app-v*` tag 同名时，`git fetch upstream --tags` 会报 `would clobber existing tag`，用 `git fetch upstream refs/tags/<tag>:refs/tags/upstream-<tag>` 取到临时名再合并（2026-12-01 的 `upstream-2.0.5-117` 就是这种情况）。
+   - **release 说明（以及 CHANGELOG 里该版本的条目）只写 fork 相对上游的改动**：写“基于上游 X”，再列本 fork 的差异（外壳、课程入口、MCP、内置模块、打包方式），不要把上游自己的功能条目搬过来。
 8. 检查：`dart format`（只动改动文件）、`dart analyze --fatal-infos lib test`、`flutter test`、`go test -race ./...`。
 9. 构建并用 §8.2 校验包名、签名、label，再按 §8.3 在测试机上冒烟。
 10. 提交 merge（必要时补修复提交），`git push origin main`。
@@ -629,7 +632,7 @@ upstream  https://github.com/Xanerix/guoapp.git     # 上游，只 fetch
    ```
 5. 构建：
    ```bash
-   python3 scripts/build_android.py --abi arm64-v8a
+   BUNDLED_MODULES=bundled-modules/hongguo python3 scripts/build_android.py --abi arm64-v8a
    ```
 6. 按 §8 验证，再安装到测试机。
 7. 任何涉及包名、签名、CHANGELOG 版本号、删除 `lib/study` 的改动，先得到用户确认。
@@ -661,11 +664,11 @@ export JAVA_HOME=/usr/lib/jvm/java-17-openjdk
 
 # 构建
 cd ~/Work/guoapp
-python3 scripts/build_android.py --abi arm64-v8a
+BUNDLED_MODULES=bundled-modules/hongguo python3 scripts/build_android.py --abi arm64-v8a
 
 # 安装 / 卸载
 adb devices -l
-adb -s <serial> install -r dist/android/guoapp-2.0.6-beta+118-arm64-v8a.apk
+adb -s <serial> install -r dist/android/guoapp-2.0.6-beta+119-arm64-v8a.apk
 adb -s <serial> uninstall com.pornshop.player
 
 # 无线调试
@@ -682,8 +685,8 @@ cd ~/Work/guoapp/android && ./gradlew --stop
 pkill -f KotlinCompileDaemon || true
 
 # APK 校验
-/opt/android-sdk/build-tools/36.0.0/aapt2 dump badging dist/android/guoapp-2.0.6-beta+118-arm64-v8a.apk | head -3
-/opt/android-sdk/build-tools/36.0.0/apksigner verify --print-certs dist/android/guoapp-2.0.6-beta+118-arm64-v8a.apk | grep SHA-256
+/opt/android-sdk/build-tools/36.0.0/aapt2 dump badging dist/android/guoapp-2.0.6-beta+119-arm64-v8a.apk | head -3
+/opt/android-sdk/build-tools/36.0.0/apksigner verify --print-certs dist/android/guoapp-2.0.6-beta+119-arm64-v8a.apk | grep SHA-256
 
 # 密钥链接检查
 stat -c '%i %h %n' ~/.agents/secrets/qinghe-signing/qinghe-release.jks ~/.android/keys/qinghe-release.jks
