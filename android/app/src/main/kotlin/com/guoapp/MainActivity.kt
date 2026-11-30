@@ -80,6 +80,7 @@ class MainActivity : FlutterActivity() {
     private var headroomReadAt = 0L
     private var thermalHeadroom: Double? = null
     private var deviceChannel: MethodChannel? = null
+    private var lifecycleChannel: MethodChannel? = null
     private var televisionMode = false
     private var orientationListener: OrientationEventListener? = null
     private var orientationMode = "auto"
@@ -379,6 +380,7 @@ class MainActivity : FlutterActivity() {
         mediaControls = MediaControls(this, flutterEngine.dartExecutor.binaryMessenger)
         exoPlayer?.dispose()
         exoPlayer = ExoPlayerBridge(this, flutterEngine.dartExecutor.binaryMessenger, flutterEngine.renderer)
+        lifecycleChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "duanju/lifecycle")
         deviceChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "duanju/device")
             .also { channel ->
                 channel.setMethodCallHandler { call, result ->
@@ -735,8 +737,12 @@ class MainActivity : FlutterActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (pictureInPicture?.autoEnter != true || !pictureInPictureSupported()) return
+        if (pictureInPicture?.autoEnter != true || !pictureInPictureSupported()) {
+            lifecycleChannel?.invokeMethod("userLeaveHint", null)
+            return
+        }
         deviceChannel?.invokeMethod("pictureInPicturePending", null)
+        lifecycleChannel?.invokeMethod("userLeaveHint", null)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return
         val entered = runCatching { enterPictureInPictureMode(pictureInPictureParams()) }.getOrDefault(false)
         if (!entered) deviceChannel?.invokeMethod("pictureInPictureChanged", mapOf("active" to false))
@@ -772,6 +778,8 @@ class MainActivity : FlutterActivity() {
         mediaControls = null
         deviceChannel?.setMethodCallHandler(null)
         deviceChannel = null
+        lifecycleChannel?.setMethodCallHandler(null)
+        lifecycleChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 }

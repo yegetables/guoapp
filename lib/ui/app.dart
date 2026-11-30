@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -12,6 +13,9 @@ import '../app_language.dart';
 import '../background_downloads.dart';
 import '../core_bridge.dart';
 import '../local_store.dart';
+import '../media_controls.dart';
+import '../picture_in_picture.dart';
+import '../study/study_cover.dart';
 import '../theme_color.dart';
 import '../webdav_sync.dart';
 import 'app_scope.dart';
@@ -48,6 +52,8 @@ class DuanjuApp extends StatefulWidget {
 }
 
 class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
+  static const _lifecycleChannel = MethodChannel('duanju/lifecycle');
+
   final _navigator = GlobalKey<NavigatorState>();
   GlobalKey<AppShellState>? _shell;
   int? _shellEpoch;
@@ -55,6 +61,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
   int? _profileEpoch;
   var _television = false;
   var _phone = false;
+  var _studyUnlocked = false;
   (Color, bool, bool)? _themeKey;
   CoverBlur? _coverBlur;
   late (ThemeData, ThemeData) _themes;
@@ -65,6 +72,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _lifecycleChannel.setMethodCallHandler(_lifecycleMessage);
     FocusManager.instance
       ..addEarlyKeyEventHandler(_blockKeyboardFocus)
       ..addEarlyKeyEventHandler(_leaveTextField)
@@ -89,6 +97,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _lifecycleChannel.setMethodCallHandler(null);
     _webDavSync?.dispose();
     FocusManager.instance
       ..removeEarlyKeyEventHandler(_blockKeyboardFocus)
@@ -107,7 +116,21 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       _webDavSync?.onPaused();
+      if (defaultTargetPlatform != TargetPlatform.android) _lockStudy();
     }
+  }
+
+  Future<void> _lifecycleMessage(MethodCall call) async {
+    if (call.method == 'userLeaveHint') _lockStudy();
+  }
+
+  void _unlockStudy() => setState(() => _studyUnlocked = true);
+
+  void _lockStudy() {
+    if (!_studyUnlocked || PictureInPicture.instance.shown) return;
+    MediaControls.instance.pause();
+    _navigator.currentState?.popUntil((route) => route.isFirst);
+    setState(() => _studyUnlocked = false);
   }
 
   @override
@@ -364,7 +387,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
     );
     return MaterialApp(
       navigatorKey: _navigator,
-      title: appName,
+      title: disguiseName,
       debugShowCheckedModeBanner: false,
       scrollBehavior: const FocusOutlineScrollBehavior(),
       locale: appLocale,
@@ -429,18 +452,25 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
       ),
       themeAnimationDuration: Motion.long,
       themeAnimationCurve: Motion.standard,
-      home: switch (store) {
-        null => _BootScreen(
-          error: widget.bootstrapError,
-          onRetry: widget.onRetry,
-        ),
-        LocalStore(acceptedTerms: < termsVersion) => TermsPage(store: store),
-        LocalStore(locked: true) => UnlockPage(store: store),
-        _ => DeviceRegistrationGate(
-          store: store,
-          child: AppShell(key: _shellKey(store.profileEpoch), store: store),
-        ),
-      },
+      home: !_studyUnlocked
+          ? StudyCoverPage(onUnlock: _unlockStudy, version: widget.version)
+          : switch (store) {
+              null => _BootScreen(
+                error: widget.bootstrapError,
+                onRetry: widget.onRetry,
+              ),
+              LocalStore(acceptedTerms: < termsVersion) => TermsPage(
+                store: store,
+              ),
+              LocalStore(locked: true) => UnlockPage(store: store),
+              _ => DeviceRegistrationGate(
+                store: store,
+                child: AppShell(
+                  key: _shellKey(store.profileEpoch),
+                  store: store,
+                ),
+              ),
+            },
     );
   }
 }
