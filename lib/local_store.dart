@@ -1239,7 +1239,8 @@ class LocalStore extends ChangeNotifier {
       };
       final states = <String, FollowState>{
         for (final drama in snapshot.favorites)
-          drama.id: snapshot.followStates[drama.id] ?? FollowState.initial(drama),
+          drama.id:
+              snapshot.followStates[drama.id] ?? FollowState.initial(drama),
       };
       final history = snapshot.history.toList()
         ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
@@ -1254,10 +1255,7 @@ class LocalStore extends ChangeNotifier {
         activeFavoriteIds: favorites.keys.toSet(),
         activeSearchKeys: activeSearchKeys,
       );
-      final nextUserSettings = {
-        ..._userSettings,
-        'recentSearches': searches,
-      };
+      final nextUserSettings = {..._userSettings, 'recentSearches': searches};
       await _write(_userFile(_current, 'followStates'), {
         for (final entry in states.entries) entry.key: entry.value.toJson(),
       });
@@ -1357,6 +1355,11 @@ class LocalStore extends ChangeNotifier {
     final cleanName = name.trim();
     if (cleanName.isEmpty || cleanName.length > 40) {
       throw StateError(tr('用户名需要 1 至 40 个字符'));
+    }
+    if (_profiles.any(
+      (profile) => profile.id != targetId && profile.name.trim() == cleanName,
+    )) {
+      throw StateError(tr('用户名不能重复'));
     }
     if (sources.any((source) => !validSourceId(source))) {
       throw StateError(tr('站源无效'));
@@ -1574,7 +1577,8 @@ class LocalStore extends ChangeNotifier {
       final searches = library['recentSearches'] as List? ?? [];
       if (searches.length > webDavMaxRecentSearches ||
           searches.any(
-            (value) => value is! String || value.runes.length > webDavMaxSearchRunes,
+            (value) =>
+                value is! String || value.runes.length > webDavMaxSearchRunes,
           )) {
         throw FormatException(tr('备份搜索记录无效'));
       }

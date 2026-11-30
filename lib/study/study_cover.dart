@@ -3,7 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../local_store.dart';
+import 'gate_log.dart';
 import 'study_data.dart';
+import 'study_diagnostics.dart';
+import 'study_gate.dart';
 import 'study_store.dart';
 
 const _mist = Color(0xFFF3F6F7);
@@ -24,11 +28,23 @@ const _tabIcons = [
 const _weekdayNames = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 const _weekdayShort = ['一', '二', '三', '四', '五', '六', '日'];
 
+const _joinedSubject = '艺术鉴赏';
+const _joinedTitle = '走进镜头里的世界';
+const _joinedGlyph = '艺';
+const _joinedColor = 0xFF6C5B8E;
+const _joinedLessons = 8;
+
 class StudyCoverPage extends StatefulWidget {
-  const StudyCoverPage({super.key, required this.onUnlock, this.version = ''});
+  const StudyCoverPage({
+    super.key,
+    required this.onUnlock,
+    this.version = '',
+    this.store,
+  });
 
   final VoidCallback onUnlock;
   final String version;
+  final LocalStore? store;
 
   @override
   State<StudyCoverPage> createState() => _StudyCoverPageState();
@@ -37,6 +53,7 @@ class StudyCoverPage extends StatefulWidget {
 class _StudyCoverPageState extends State<StudyCoverPage>
     with WidgetsBindingObserver {
   final _store = StudyStore();
+  final _gate = StudyGate.shared;
   final _catalogKey = GlobalKey<_StudyCatalogState>();
   var _record = const StudyRecord();
   var _tab = '学习';
@@ -44,6 +61,7 @@ class _StudyCoverPageState extends State<StudyCoverPage>
   String? _lessonId;
   var _notesOpen = false;
   Timer? _studyTimer;
+  Timer? _cardTimer;
   var _studyMark = DateTime.now();
 
   @override
@@ -51,13 +69,31 @@ class _StudyCoverPageState extends State<StudyCoverPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     unawaited(_load());
+    unawaited(
+      _gate.load().then((_) {
+        if (mounted) setState(_syncCardTimer);
+      }),
+    );
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _studyTimer?.cancel();
+    _cardTimer?.cancel();
     super.dispose();
+  }
+
+  void _syncCardTimer() {
+    _cardTimer?.cancel();
+    _cardTimer = null;
+    final left = _gate.window;
+    if (left == null) return;
+    _cardTimer = Timer(left, () {
+      if (!mounted) return;
+      GateLog.add('gate card expire');
+      setState(() {});
+    });
   }
 
   @override
@@ -133,10 +169,44 @@ class _StudyCoverPageState extends State<StudyCoverPage>
   Future<void> _openJoin() async {
     final unlock = await showDialog<bool>(
       context: context,
-      builder: (_) =>
-          Theme(data: _studyTheme(), child: const _StudyJoinDialog()),
+      builder: (_) => Theme(
+        data: _studyTheme(),
+        child: _StudyGateDialog(storeOf: () => widget.store),
+      ),
     );
-    if (mounted && unlock == true) widget.onUnlock();
+    if (!mounted || unlock != true) return;
+    GateLog.add('gate card join');
+    setState(_syncCardTimer);
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('已加入课程')));
+  }
+
+  void _openJoinedCourse() {
+    if (!_gate.joined) return;
+    GateLog.add('gate card open');
+    widget.onUnlock();
+  }
+
+  Future<void> _openGrace() async {
+    final minutes = await showDialog<int>(
+      context: context,
+      builder: (_) => Theme(
+        data: _studyTheme(),
+        child: _StudyGraceDialog(current: _gate.graceMinutes),
+      ),
+    );
+    if (!mounted || minutes == null) return;
+    await _gate.setGraceMinutes(minutes);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _openDiagnostics() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) =>
+          Theme(data: _studyTheme(), child: const StudyDiagnosticsDialog()),
+    );
   }
 
   Future<void> _openGoal() async {
@@ -167,6 +237,7 @@ class _StudyCoverPageState extends State<StudyCoverPage>
 
   @override
   Widget build(BuildContext context) {
+    _syncCardTimer();
     final course = studyCourses
         .where((item) => item.id == _courseId)
         .firstOrNull;
@@ -240,16 +311,22 @@ class _StudyCoverPageState extends State<StudyCoverPage>
             _StudyCatalog(
               key: _catalogKey,
               record: _record,
+              joined: _gate.joined,
               onOpen: (id) => setState(() => _courseId = id),
+              onOpenJoined: _openJoinedCourse,
               onJoin: _openJoin,
             ),
             _StudyDiscover(onOpen: (id) => setState(() => _courseId = id)),
             _StudyProfile(
               record: _record,
               version: widget.version,
+              protected: widget.store?.profile.protected ?? false,
+              graceMinutes: _gate.graceMinutes,
               onNotes: () => setState(() => _notesOpen = true),
               onGoal: _openGoal,
               onName: _openNickname,
+              onGrace: _openGrace,
+              onDiagnostics: _openDiagnostics,
             ),
           ],
         ),
@@ -640,12 +717,16 @@ class _StudyCatalog extends StatefulWidget {
   const _StudyCatalog({
     super.key,
     required this.record,
+    required this.joined,
     required this.onOpen,
+    required this.onOpenJoined,
     required this.onJoin,
   });
 
   final StudyRecord record;
+  final bool joined;
   final ValueChanged<String> onOpen;
+  final VoidCallback onOpenJoined;
   final VoidCallback onJoin;
 
   @override
@@ -678,6 +759,17 @@ class _StudyCatalogState extends State<_StudyCatalog> {
     };
   }
 
+  bool _joinedMatches(String status) =>
+      widget.joined && (status == '全部' || status == '未开始');
+
+  bool _joinedInQuery(String query) =>
+      query.isEmpty ||
+      '$_joinedSubject $_joinedTitle 影视 鉴赏'.toLowerCase().contains(query);
+
+  int _count(String status) =>
+      studyCourses.where((course) => _matchesStatus(course, status)).length +
+      (_joinedMatches(status) ? 1 : 0);
+
   @override
   Widget build(BuildContext context) {
     final query = _query.text.trim().toLowerCase();
@@ -689,6 +781,10 @@ class _StudyCatalogState extends State<_StudyCatalog> {
           .toLowerCase()
           .contains(query);
     }).toList();
+    final joinedVisible = _joinedMatches(_filter) && _joinedInQuery(query);
+    final totalCourses = studyCourses.length + (widget.joined ? 1 : 0);
+    final totalLessons =
+        studyLessons.length + (widget.joined ? _joinedLessons : 0);
     return SingleChildScrollView(
       key: const PageStorageKey('study-catalog'),
       padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -701,7 +797,7 @@ class _StudyCatalogState extends State<_StudyCatalog> {
               Expanded(
                 child: _StudyTitle(
                   '我的课程',
-                  '${studyCourses.length} 门课程 · ${studyLessons.length} 个课时',
+                  '$totalCourses 门课程 · $totalLessons 个课时',
                 ),
               ),
               IconButton(
@@ -758,7 +854,7 @@ class _StudyCatalogState extends State<_StudyCatalog> {
                     _focus.unfocus();
                   },
                   label: Text(
-                    '$status ${studyCourses.where((course) => _matchesStatus(course, status)).length}',
+                    '$status ${_count(status)}',
                     style: const TextStyle(fontSize: 12),
                   ),
                 ),
@@ -771,7 +867,16 @@ class _StudyCatalogState extends State<_StudyCatalog> {
               record: widget.record,
               onClick: () => widget.onOpen(course.id),
             ),
-          if (matches.isEmpty)
+          if (joinedVisible)
+            _StudyJoinedCard(
+              subject: _joinedSubject,
+              title: _joinedTitle,
+              glyph: _joinedGlyph,
+              color: _joinedColor,
+              lessons: _joinedLessons,
+              onClick: widget.onOpenJoined,
+            ),
+          if (matches.isEmpty && !joinedVisible)
             _StudyPanel(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1312,16 +1417,26 @@ class _StudyProfile extends StatelessWidget {
   const _StudyProfile({
     required this.record,
     required this.version,
+    required this.protected,
+    required this.graceMinutes,
     required this.onNotes,
     required this.onGoal,
     required this.onName,
+    required this.onGrace,
+    required this.onDiagnostics,
   });
 
   final StudyRecord record;
   final String version;
+  final bool protected;
+  final int graceMinutes;
   final VoidCallback onNotes;
   final VoidCallback onGoal;
   final VoidCallback onName;
+  final VoidCallback onGrace;
+  final VoidCallback onDiagnostics;
+
+  String get _graceLabel => '课程保留 $graceMinutes 分钟';
 
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
@@ -1424,11 +1539,22 @@ class _StudyProfile extends StatelessWidget {
           detail: '${record.goalMinutes} 分钟',
           onTap: onGoal,
         ),
+        if (protected)
+          _StudyMenu(
+            icon: Icons.lock_outline_rounded,
+            label: '课程保护',
+            detail: _graceLabel,
+            onTap: onGrace,
+          ),
         Padding(
           padding: const EdgeInsets.only(top: 28, bottom: 24),
-          child: Text(
-            version.isEmpty ? '青禾学堂' : '青禾学堂 · v$version',
-            style: const TextStyle(fontSize: 11, color: _muted),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onLongPress: onDiagnostics,
+            child: Text(
+              version.isEmpty ? '青禾学堂' : '青禾学堂 · v$version',
+              style: const TextStyle(fontSize: 11, color: _muted),
+            ),
           ),
         ),
       ],
@@ -1675,6 +1801,87 @@ class _StudyCourseCard extends StatelessWidget {
   );
 }
 
+class _StudyJoinedCard extends StatelessWidget {
+  const _StudyJoinedCard({
+    required this.subject,
+    required this.title,
+    required this.glyph,
+    required this.color,
+    required this.lessons,
+    required this.onClick,
+  });
+
+  final String subject;
+  final String title;
+  final String glyph;
+  final int color;
+  final int lessons;
+  final VoidCallback onClick;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: _StudyPanel(
+      onTap: onClick,
+      child: Row(
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              color: Color(color).withValues(alpha: 0.09),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              glyph,
+              style: TextStyle(
+                fontSize: 23,
+                fontWeight: FontWeight.bold,
+                color: Color(color),
+              ),
+            ),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(left: 13),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    subject,
+                    style: const TextStyle(fontSize: 11, color: _muted),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      '$lessons 课时 · 已学 0 课时',
+                      style: const TextStyle(fontSize: 11, color: _muted),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const Icon(Icons.chevron_right_rounded, size: 18, color: _muted),
+        ],
+      ),
+    ),
+  );
+}
+
 class _StudyMenu extends StatelessWidget {
   const _StudyMenu({
     required this.icon,
@@ -1726,16 +1933,23 @@ class _StudyMenu extends StatelessWidget {
   );
 }
 
-class _StudyJoinDialog extends StatefulWidget {
-  const _StudyJoinDialog();
+class _StudyGateDialog extends StatefulWidget {
+  const _StudyGateDialog({required this.storeOf});
+
+  final LocalStore? Function() storeOf;
 
   @override
-  State<_StudyJoinDialog> createState() => _StudyJoinDialogState();
+  State<_StudyGateDialog> createState() => _StudyGateDialogState();
 }
 
-class _StudyJoinDialogState extends State<_StudyJoinDialog> {
+class _StudyGateDialogState extends State<_StudyGateDialog> {
   final _code = TextEditingController();
+  late final _session = GateSession(
+    gate: StudyGate.shared,
+    storeOf: widget.storeOf,
+  );
   var _error = false;
+  var _busy = false;
 
   @override
   void dispose() {
@@ -1743,13 +1957,24 @@ class _StudyJoinDialogState extends State<_StudyJoinDialog> {
     super.dispose();
   }
 
-  void _join() {
-    if (_code.text.isEmpty) return;
-    if (_code.text == '888') {
+  Future<void> _submit() async {
+    if (_busy || _code.text.isEmpty) return;
+    final input = _code.text;
+    setState(() {
+      _busy = true;
+      _error = false;
+    });
+    final ok = await _session.submit(input);
+    if (!mounted) return;
+    if (ok) {
       Navigator.pop(context, true);
-    } else {
-      setState(() => _error = true);
+      return;
     }
+    _code.clear();
+    setState(() {
+      _busy = false;
+      _error = true;
+    });
   }
 
   @override
@@ -1762,14 +1987,11 @@ class _StudyJoinDialogState extends State<_StudyJoinDialog> {
         TextField(
           controller: _code,
           autofocus: true,
-          keyboardType: TextInputType.number,
+          keyboardType: TextInputType.text,
           textInputAction: TextInputAction.done,
-          inputFormatters: [
-            FilteringTextInputFormatter.digitsOnly,
-            LengthLimitingTextInputFormatter(8),
-          ],
+          inputFormatters: [LengthLimitingTextInputFormatter(128)],
           onChanged: (_) => setState(() => _error = false),
-          onSubmitted: (_) => _join(),
+          onSubmitted: (_) => _submit(),
           decoration: InputDecoration(
             labelText: '课程码',
             isDense: true,
@@ -1782,12 +2004,62 @@ class _StudyJoinDialogState extends State<_StudyJoinDialog> {
     ),
     actions: [
       TextButton(
-        onPressed: () => Navigator.pop(context),
+        onPressed: _busy ? null : () => Navigator.pop(context),
         child: const Text('取消'),
       ),
       TextButton(
-        onPressed: _code.text.isEmpty ? null : _join,
-        child: const Text('加入'),
+        onPressed: _busy || _code.text.isEmpty ? null : _submit,
+        child: Text(_busy ? '正在验证' : '加入'),
+      ),
+    ],
+  );
+}
+
+class _StudyGraceDialog extends StatelessWidget {
+  const _StudyGraceDialog({required this.current});
+
+  final int current;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('课程保护'),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(
+          padding: EdgeInsets.only(bottom: 10),
+          child: Text(
+            '加密课程加入后只在设定时间内保留；离开应用会重新计时，关闭应用后需要重新加入。',
+            style: TextStyle(fontSize: 12, color: _muted),
+          ),
+        ),
+        for (final minutes in StudyGate.graceChoices)
+          InkWell(
+            onTap: () => Navigator.pop(context, minutes),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                children: [
+                  Icon(
+                    current == minutes
+                        ? Icons.radio_button_checked_rounded
+                        : Icons.radio_button_unchecked_rounded,
+                    size: 22,
+                    color: _pine,
+                  ),
+                  const SizedBox(width: 10),
+                  Text('$minutes 分钟内有效', style: const TextStyle(fontSize: 15)),
+                ],
+              ),
+            ),
+          ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('关闭'),
       ),
     ],
   );

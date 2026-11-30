@@ -15,7 +15,9 @@ import '../core_bridge.dart';
 import '../local_store.dart';
 import '../media_controls.dart';
 import '../picture_in_picture.dart';
+import '../study/gate_log.dart';
 import '../study/study_cover.dart';
+import '../study/study_gate.dart';
 import '../theme_color.dart';
 import '../webdav_sync.dart';
 import 'app_scope.dart';
@@ -128,6 +130,17 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
 
   void _lockStudy() {
     if (!_studyUnlocked || PictureInPicture.instance.shown) return;
+    GateLog.add('gate lock reason=leave');
+    StudyGate.shared.markLeft();
+    MediaControls.instance.pause();
+    _navigator.currentState?.popUntil((route) => route.isFirst);
+    setState(() => _studyUnlocked = false);
+  }
+
+  void _lockStudyNow() {
+    if (!_studyUnlocked) return;
+    GateLog.add('gate lock reason=manual');
+    unawaited(StudyGate.shared.forgetAuthentication());
     MediaControls.instance.pause();
     _navigator.currentState?.popUntil((route) => route.isFirst);
     setState(() => _studyUnlocked = false);
@@ -416,6 +429,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
               formFactor: formFactor,
               systemColorAvailable: _systemColor != null,
               version: widget.version,
+              onLock: _lockStudyNow,
               child: CoverBlurScope(
                 mode: coverBlur,
                 enabled: !television && (store?.blurCoversButton ?? false),
@@ -453,7 +467,11 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
       themeAnimationDuration: Motion.long,
       themeAnimationCurve: Motion.standard,
       home: !_studyUnlocked
-          ? StudyCoverPage(onUnlock: _unlockStudy, version: widget.version)
+          ? StudyCoverPage(
+              store: widget.store,
+              onUnlock: _unlockStudy,
+              version: widget.version,
+            )
           : switch (store) {
               null => _BootScreen(
                 error: widget.bootstrapError,
@@ -462,7 +480,8 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
               LocalStore(acceptedTerms: < termsVersion) => TermsPage(
                 store: store,
               ),
-              LocalStore(locked: true) => UnlockPage(store: store),
+              LocalStore(configurationError: final error) when error != null =>
+                UnlockPage(store: store),
               _ => DeviceRegistrationGate(
                 store: store,
                 child: AppShell(

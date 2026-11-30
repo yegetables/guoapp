@@ -317,6 +317,46 @@ class StudyRecord {
   }
 }
 
+class StudyGateState {
+  const StudyGateState({
+    this.graceMinutes = 5,
+    this.failures = 0,
+    this.retryAfter,
+  });
+
+  final int graceMinutes;
+  final int failures;
+  final DateTime? retryAfter;
+
+  String encode() => jsonEncode({
+    'version': 1,
+    'grace': graceMinutes,
+    'failures': failures,
+    'retryAfter': retryAfter?.toUtc().toIso8601String(),
+  });
+
+  static StudyGateState decode(String? text) {
+    if (text == null || text.trim().isEmpty || text.length > 8192) {
+      return const StudyGateState();
+    }
+    try {
+      final json = jsonDecode(text);
+      if (json is! Map) return const StudyGateState();
+      return StudyGateState(
+        graceMinutes: ((json['grace'] as num?)?.toInt() ?? 5)
+            .clamp(1, 120)
+            .toInt(),
+        failures: ((json['failures'] as num?)?.toInt() ?? 0)
+            .clamp(0, 999)
+            .toInt(),
+        retryAfter: DateTime.tryParse('${json['retryAfter'] ?? ''}')?.toLocal(),
+      );
+    } catch (_) {
+      return const StudyGateState();
+    }
+  }
+}
+
 StudyLesson suggestedLesson(StudyRecord record) {
   final last = studyLessons
       .where((lesson) => lesson.id == record.lastLesson)

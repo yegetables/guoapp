@@ -42,7 +42,7 @@
 
 - **guoapp / 小果影视**：Flutter 多端影视应用，支持 Android、iOS、Windows、macOS、Linux、电视。
 - **上游**：`https://github.com/Xanerix/guoapp`
-- **本 fork 的目的**：把 **青禾学堂** 的学习封面作为启动外壳，输入课程码 `888` 后才进入真正的小果影视界面。原青禾学堂是独立的 Android 原生项目，界面已用 Dart 1:1 重写进本项目，本项目**运行时不再依赖** qinghe-xuetang。
+- **本 fork 的目的**：把 **青禾学堂** 的学习封面作为启动外壳，输入课程码（未设密码时为 `888`，设了密码后为密码）才进入真正的小果影视界面。原青禾学堂是独立的 Android 原生项目，界面已用 Dart 1:1 重写进本项目，本项目**运行时不再依赖** qinghe-xuetang。
 - **站源模型**：本体只内置「红果」站源；其他站源是运行时加载的 JS 模块，由 GitHub 组织 `guoapp-modules` 管理。不要把这些模块硬编码进仓库。
 - **当前 Android 身份**：`com.pornshop.player`（沿用旧青禾学堂包名），应用名「青禾学堂」，新签名见 §6。
 
@@ -62,10 +62,16 @@
 
 | 文件 | 作用 |
 |---|---|
-| `lib/study/study_data.dart`（新增） | 课程、课时、小测、学习记录模型 |
-| `lib/study/study_store.dart`（新增） | 学习记录持久化（SharedPreferences） |
-| `lib/study/study_cover.dart`（新增） | 青禾学堂封面完整 UI（约 1900 行） |
-| `lib/ui/app.dart` | 启动闸门、回锁、生命周期通道、`title` |
+| `lib/study/study_data.dart`（新增） | 课程、课时、小测、学习记录、入口状态模型 |
+| `lib/study/study_store.dart`（新增） | `studyRecord.v1` / `studyGate.v1` 持久化（SharedPreferences） |
+| `lib/study/study_gate.dart`（新增） | 课程入口状态机、一次性通行证窗口、失败节流 |
+| `lib/study/gate_log.dart`（新增） | 入口日志落盘与轮转 |
+| `lib/study/study_diagnostics.dart`（新增） | 诊断信息弹窗（长按版本号） |
+| `lib/study/study_cover.dart`（新增） | 青禾学堂封面完整 UI + 课程入口卡片 |
+| `lib/ui/app.dart` | 启动闸门、回锁、立即锁定、生命周期通道、`title` |
+| `lib/ui/app_scope.dart` | 新增 `onLock` 回调供设置页调用 |
+| `lib/ui/users/users_view.dart` | 「立即锁定」替换原「启动时需要登录」 |
+| `lib/local_store.dart` | 用户名不能重复校验（入口按姓名匹配） |
 | `lib/app_build.dart` | `disguiseName = '青禾学堂'` |
 | `MainActivity.kt` | `duanju/lifecycle` 通道 + `onUserLeaveHint` |
 | `android/app/build.gradle.kts` | 默认包名 `com.pornshop.player`、`appLabel=青禾学堂` |
@@ -109,12 +115,18 @@
 冷启动
   └─ DuanjuApp.home
        ├─ _studyUnlocked == false → StudyCoverPage（青禾学堂封面）
-       │     └─ 课程 → 「+ / 加入新课程」→ 输入 888
+       │     ├─ 课程 → 「+ / 加入新课程」→ 单一的「课程码」输入框（唯一的验证点）
+       │     │     ├─ 未设密码          → 输入 888，加入「艺术鉴赏」
+       │     │     ├─ 单用户有密码      → 第一遍直接输密码，加入课程
+       │     │     └─ 多用户            → 先输用户名（一律提示课程不存在）
+       │     │                            → 再输该用户密码，两者都对才加入
+       │     │     └─ 成功后「艺术鉴赏」卡出现在课程列表最后，开始计时
+       │     └─ 课程 → 点「艺术鉴赏」卡 → 直接进入，不再验证
        │           └─ onUnlock → _studyUnlocked = true
        └─ _studyUnlocked == true → 原有闸门
              ├─ store == null            → _BootScreen
              ├─ 未接受条款               → TermsPage
-             ├─ store.locked == true     → UnlockPage（guoapp 自己的用户锁）
+             ├─ 本地记录损坏             → UnlockPage（只剩恢复入口）
              └─ 正常                     → DeviceRegistrationGate → AppShell
 ```
 
@@ -127,8 +139,11 @@
 | 解锁状态 | `lib/ui/app.dart` → `_DuanjuAppState._studyUnlocked` |
 | 解锁 | `_unlockStudy()` |
 | 回锁 | `_lockStudy()` |
+| 立即回锁并清认证 | `_lockStudyNow()`（`AppScope.onLock`，设置页「立即锁定」调用） |
 | 封面 | `lib/study/study_cover.dart` → `StudyCoverPage` |
-| 888 校验 | `_StudyJoinDialogState._join`：`if (_code.text == '888') Navigator.pop(context, true)` |
+| 课程码状态机 | `lib/study/study_gate.dart` → `StudyGate` / `GateSession` |
+| 课程码持久化 | `lib/study/study_store.dart` → `studyGate.v1` |
+| 入口日志 | `lib/study/gate_log.dart` + `lib/study/study_diagnostics.dart` |
 | Android 离开应用信号 | `MainActivity.onUserLeaveHint()` → `lifecycleChannel.invokeMethod("userLeaveHint")` |
 | Dart 接收 | `_lifecycleChannel = MethodChannel('duanju/lifecycle')` → `_lifecycleMessage` |
 | PiP 豁免 | `_lockStudy()` 里 `PictureInPicture.instance.shown` 为 true 时直接返回 |
@@ -156,7 +171,36 @@
 - 学习记录**不参与** guoapp 的备份/WebDAV 同步
 - 没有读取旧青禾的 `qinghe_study_v1`，也没有迁移逻辑
 
-### 3.5 设计取舍
+### 3.5 课程入口闸门（888 / 密码）
+
+只有一个输入框、一句错误文案（`未找到此课程，请核对课程码。`），有效输入随状态变：
+
+| 状态 | 判定 | 这个框接受什么 | 结果 |
+|---|---|---|---|
+| A 未设密码 | `profiles.length == 1 && !protected` | `888` | 加入「艺术鉴赏」卡片 |
+| B 单用户有密码 | `profiles.length == 1 && protected` | 该用户密码，一次输入 | 加入课程 |
+| C 多用户 | `profiles.length > 1`（管理员必然已设密码） | 第 1 次：用户名（**一律报错**）；第 2 次：该用户密码 | 两次都对才加入 |
+
+- 设了密码后 `888` 立即失效，不再是后门；取消密码后自动回到 A。
+- 多用户第一步永远提示课程不存在，不区分“用户名错”和“密码错”，避免枚举。
+- 未设密码的普通用户不能作为入口（`GateSession` 直接判定失败），需要先设密码。
+- 密码校验复用 `LocalStore.switchProfile` → `_checkPin`，节流失败次数额外落盘到 `studyGate.v1`。
+- **「艺术鉴赏」卡是一次性通行证**：只存在内存，加入成功和每次回封面时把窗口重置为设定时长（默认 5 分钟，可在「我的 › 课程保护」改 2/5/10/30）。窗口过期、杀进程或「立即锁定」后卡片消失，必须重新走「加入新课程」。
+- **点卡片直接进入，不再有任何验证**；验证只发生在「加入新课程」。
+- 卡片始终排在课程列表**最后一行**。
+- 设置页「立即锁定」（`AppScope.onLock`）会清掉通行证并回到封面；按 Home 回封面则重新计时。
+- 注意：未设密码时任何人都能用 `888` 重新加入，所以卡片过期只是缩短入口可见时间，真正的保护只有密码。
+
+### 3.6 入口日志
+
+- 文件：应用文档目录 `logs/gate.log`，≤64KB，满后轮转为 `gate.log.1`（只留一份）
+- 同时写入 `DiaryService`，主应用「设置 › 日记」能看到本次会话的记录
+- 字段：`gate <stage> <result> key=value`，stage 只有 `code` / `name` / `pin`；卡片事件为 `gate card join / open / expire`
+- **绝不记录输入内容**，只记长度 `len`；`profile` 只写 id，不写用户名
+- 查看/导出：封面「我的」页底部版本号**长按**打开「诊断信息」，可复制、清空
+- `android:allowBackup="false"`，WebDAV 只同步快照 JSON，日志不会被备份或上传
+
+### 3.7 设计取舍
 
 - 封面文字全部是中文硬编码，**不走 `tr()`**，因为这是一个伪装页，不应跟随系统语言变成英文。
 - 封面外观与 qinghe-xuetang 的 `StudyCoverScreen.kt` 对齐：
@@ -172,9 +216,12 @@
 | `lib/main.dart` | 入口；Android 设置 edge-to-edge；桌面窗口初始化；`runApp(AppBootstrap)` |
 | `lib/app_build.dart` | `appName`、`disguiseName`、`appSlug` |
 | `lib/ui/app.dart` | `DuanjuApp`、启动闸门、封面/回锁、主题、键盘处理 |
-| `lib/study/study_data.dart` | 课程/课时/小测数据 + `StudyRecord` + 编解码 |
-| `lib/study/study_store.dart` | `studyRecord.v1` 读写 |
-| `lib/study/study_cover.dart` | 封面四个 Tab、课程详情、阅读、小测、笔记、目标、昵称、加入课程 |
+| `lib/study/study_data.dart` | 课程/课时/小测数据 + `StudyRecord` + `StudyGateState` + 编解码 |
+| `lib/study/study_store.dart` | `studyRecord.v1` 与 `studyGate.v1` 读写 |
+| `lib/study/study_gate.dart` | 课程入口状态机（888/密码/多用户）、一次性通行证窗口、失败节流 |
+| `lib/study/gate_log.dart` | 入口日志落盘与轮转 |
+| `lib/study/study_diagnostics.dart` | 长按版本号打开的诊断信息弹窗 |
+| `lib/study/study_cover.dart` | 封面四个 Tab、课程详情、阅读、小测、笔记、目标、昵称、课程入口 |
 | `lib/local_store.dart` | guoapp 本地文件存储、用户档案、`locked`/`forceLogin` |
 | `lib/core_bridge.dart` | Go 核心 FFI（`libduanju_core.so`） |
 | `lib/media_controls.dart` | 媒体通知/锁屏控制；回锁时调用 `pause()` |
@@ -188,7 +235,7 @@
 | `scripts/build_android.py` | 构建入口：Go → `pub get` → `flutter build apk` → 打包 |
 | `scripts/package_release.py` | 把 APK 拷到 `dist/android/` |
 | `native/` | Go 核心、站源协议、更新、下载、缓存等 |
-| `test/` | 244 个 Dart 测试（截至 2026-12-01 全部通过） |
+| `test/` | 252 个 Dart 测试（截至 2026-12-01 全部通过，含 `study_gate_test.dart`） |
 
 ### Android 平台通道
 
@@ -424,7 +471,7 @@ dart analyze --fatal-infos lib test
 flutter test --dart-define=DISABLE_REMOTE_IMAGES=true
 ```
 
-2026-12-01 的结果：analyze 无问题，244 个测试全部通过。
+2026-12-01 的结果：analyze 无问题，252 个测试全部通过。
 
 ### 8.2 APK 静态验证
 
@@ -439,15 +486,23 @@ APK=dist/android/guoapp-2.0.5+117-arm64-v8a.apk
 ### 8.3 Android 手动验收
 
 1. 冷启动 → 学堂封面（学习/课程/发现/我的）
-2. 课程 → `+` 或「加入新课程」→ 输错码有错误提示
-3. 输入 `888` → 进入小果影视
-4. 阅读课时：小测、保存笔记、标记已学完、学习下一课
-5. 「我的」：昵称、每日目标、统计数字
-6. 按 Home 回桌面 → 再点回应用 → 回到学堂封面
-7. 播放视频时按 Home → 回锁且播放暂停
-8. 进入 PiP 再返回 → 不回锁
-9. 桌面图标、应用名、最近任务标题都是「青禾学堂」
-10. 文件选择器/分享面板返回 → 不回锁
+2. 课程 → `+` 或「加入新课程」→ 输错码有错误提示，输入框保持原样
+3. 未设密码时输入 `888` → 提示「已加入课程」→ 课程列表**最后一行**出现「艺术鉴赏」
+4. 点「艺术鉴赏」→ 直接进入，无任何弹窗；按 Home 回来 → 卡还在，再点仍直接进入
+5. 在封面停留超过设定时长（默认 5 分钟）→ 卡自动消失，点不到
+6. 杀进程重开 → 没有卡片，必须重新走「加入新课程」
+7. 在应用内给管理员设密码 → 回到封面后卡已消失，输入 `888` 提示课程不存在，改输密码才加入
+8. 增加第二个用户后 → 先输用户名（提示不存在），再输该用户密码才出现卡片
+9. 在影视里待超过 5 分钟再按 Home → 卡仍然出现（离开时重新计时）
+10. 「我的 › 课程保护」改为 2 分钟 → 封面停留 3 分钟后卡消失
+11. 设置 › 用户 ›「立即锁定」→ 回到封面且卡已消失
+12. 长按「我的」底部版本号 → 诊断信息可复制
+13. 阅读课时：小测、保存笔记、标记已学完、学习下一课
+14. 「我的」：昵称、每日目标、统计数字
+15. 播放视频时按 Home → 回锁且播放暂停
+16. 进入 PiP 再返回 → 不回锁
+17. 桌面图标、应用名、最近任务标题都是「青禾学堂」
+16. 文件选择器/分享面板返回 → 不回锁
 
 ### 8.4 安装/卸载
 
@@ -536,7 +591,7 @@ upstream  https://github.com/Xanerix/guoapp.git     # 上游，只 fetch
 |---|---|
 | `StudyCoverScreen.kt` | `lib/study/study_cover.dart` |
 | `StudyLearning.kt`（课程/课时/记录/存储） | `lib/study/study_data.dart` + `study_store.dart` |
-| `StudyCoverScreen.kt` 里的 `888` 判断 | `_StudyJoinDialogState._join` |
+| `StudyCoverScreen.kt` 里的 `888` 判断 | `lib/study/study_gate.dart` 的 `_submitCode` |
 | `MainActivity.kt` 的 `sessionUnlocked` 分支 | `lib/ui/app.dart` 的 `_studyUnlocked` |
 | `MainActivity.kt` 的 `onUserLeaveHint` + `returnToStudyShell` | `MainActivity.onUserLeaveHint` + `duanju/lifecycle` + `_lockStudy` |
 | 青禾图标（vector drawable） | `android/app/src/main/res/drawable/ic_launcher_foreground.xml` 等 |
@@ -575,8 +630,12 @@ upstream  https://github.com/Xanerix/guoapp.git     # 上游，只 fetch
 
 ## 13. 变更提示（给未来的自己）
 
-- 隐藏入口目前固定为 `888`，改它只需要改 `_StudyJoinDialogState._join`，但注意同步更新使用说明和 CHANGELOG。
-- 封面与 guoapp 的用户锁是两层独立机制：封面是伪装层，`LocalStore.lock()` 是应用自己的用户/密码层。用户如果开了「启动时需要登录」，解锁后还会看到 guoapp 的用户选择页。
+- 隐藏入口现在是「课程码」状态机，见 §3.5。改 888 默认值要同时改 `lib/study/study_gate.dart` 的 `_submitCode`、`study_cover.dart` 的课程入口文案和 CHANGELOG。
+- 入口与应用密码已经合并：封面闸门成功后才会渲染 `AppShell`，`UnlockPage` 只在本地记录损坏时作为恢复入口保留。`forceLogin` 不再控制启动页，只在后台用于状态与备份。
+- 多用户时第一步永远提示“未找到此课程”，这是设计意图，不要改成区分用户名错误。
+- 「艺术鉴赏」卡是内存里的通行证：`StudyGate.markJoined()` 只写在内存，`StudyGate.markLeft()` 在每次回封面时重置窗口，`forgetAuthentication()` 清空。**不要把它改成落盘**，否则“重启即消失”就失效了。
+- 卡片的倒计时由 `_StudyCoverPageState._syncCardTimer()` 驱动，到期 `setState` 让它消失；改窗口时长只需要改 `StudyGate.graceChoices` 和「课程保护」弹窗文案。
+- 卡片过期不等于安全：未设密码时 `888` 随时可以重新加入，真正的保护只有管理员密码。
 - 封面显示在所有平台；如只想要 Android，在 `lib/ui/app.dart` 的 `home` 里加 `defaultTargetPlatform == TargetPlatform.android` 条件。
 - 应用名/图标只改了 Android；iOS/macOS/Windows 仍是小果影视。
 - 更新检查：当前构建没有注入 `UPDATE_SERVER_URL`，如果用户点更新，可能下载到签名不兼容的上游 APK。要长期使用，建议注入自己的更新地址或关闭更新提示。
