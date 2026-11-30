@@ -734,6 +734,7 @@ curl -s http://192.168.6.99:8739/mcp \
 ### 15.3 安全边界
 
 - 没有 TLS，只应在可信局域网内开启；令牌泄露等于把调试接口交出去，用完可在卡片里重置
+- 服务与课程入口解耦：应用启动后即运行，工具在 `LocalStore.runTrusted` 会话里执行，未输入课程码也能读日志、安装和调试模块；令牌是唯一凭证
 - 写工具（安装/卸载/切换开关）仍要管理员身份且本地记录未锁定
 - 日志不记录模块输入内容；`module.request` 只记方法、路径和状态码，不记查询串
 - 新增 `module.request` 的位置是 `native/core/provider_host.go` 的 `recordModuleRequest`，`FetchText` 和 `Fetch` 两条路径都会记录

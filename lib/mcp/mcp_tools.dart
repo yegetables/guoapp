@@ -195,7 +195,14 @@ class McpTools {
       schema: _object(const {}),
       run: _sourceList,
     ),
-  ];
+  ].map(_trusted).toList();
+
+  McpTool _trusted(McpTool tool) => McpTool(
+    name: tool.name,
+    description: tool.description,
+    schema: tool.schema,
+    run: (arguments) => store.runTrusted(() => tool.run(arguments)),
+  );
 
   McpTool? byName(String name) {
     for (final tool in all) {
