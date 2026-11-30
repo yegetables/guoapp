@@ -67,6 +67,11 @@
 | `lib/study/study_gate.dart`（新增） | 课程入口状态机、一次性通行证窗口、失败节流 |
 | `lib/study/gate_log.dart`（新增） | 入口日志落盘与轮转 |
 | `lib/study/study_diagnostics.dart`（新增） | 诊断信息弹窗（长按版本号） |
+| `lib/mcp/mcp_server.dart`（新增） | 内置 MCP：HTTP 传输 + JSON-RPC 协议 + 资源 |
+| `lib/mcp/mcp_tools.dart`（新增） | MCP 工具实现（应用信息、日志、模块调试） |
+| `lib/mcp/mcp_settings.dart`（新增） | MCP 开关、端口、令牌与启停 |
+| `lib/mcp/zip_store.dart`（新增） | store 模式 ZIP 生成（manifest + script 直接打包） |
+| `lib/ui/settings/mcp_card.dart`（新增） | 设置 › 诊断 里的 MCP 卡片 |
 | `lib/study/study_cover.dart`（新增） | 青禾学堂封面完整 UI + 课程入口卡片 |
 | `lib/ui/app.dart` | 启动闸门、回锁、立即锁定、生命周期通道、`title` |
 | `lib/ui/app_scope.dart` | 新增 `onLock` 回调供设置页调用 |
@@ -221,6 +226,7 @@
 | `lib/study/study_gate.dart` | 课程入口状态机（888/密码/多用户）、一次性通行证窗口、失败节流 |
 | `lib/study/gate_log.dart` | 入口日志落盘与轮转 |
 | `lib/study/study_diagnostics.dart` | 长按版本号打开的诊断信息弹窗 |
+| `lib/mcp/` | 内置 MCP 服务（端口 8739，Tool 见 §15） |
 | `lib/study/study_cover.dart` | 封面四个 Tab、课程详情、阅读、小测、笔记、目标、昵称、课程入口 |
 | `lib/local_store.dart` | guoapp 本地文件存储、用户档案、`locked`/`forceLogin` |
 | `lib/core_bridge.dart` | Go 核心 FFI（`libduanju_core.so`） |
@@ -502,6 +508,8 @@ APK=dist/android/guoapp-2.0.5+117-arm64-v8a.apk
 15. 播放视频时按 Home → 回锁且播放暂停
 16. 进入 PiP 再返回 → 不回锁
 17. 桌面图标、应用名、最近任务标题都是「青禾学堂」
+18. 设置 › 诊断 › MCP 调试服务：开启后显示局域网地址与令牌，卡片能改端口
+19. 电脑上用 `curl` POST `/mcp` 发 `initialize`、`tools/list`，不带领牌应返回 401
 16. 文件选择器/分享面板返回 → 不回锁
 
 ### 8.4 安装/卸载
@@ -680,3 +688,73 @@ pkill -f KotlinCompileDaemon || true
 stat -c '%i %h %n' ~/.agents/secrets/qinghe-signing/qinghe-release.jks ~/.android/keys/qinghe-release.jks
 stat -c '%i %h %n' ~/.agents/secrets/qinghe-signing/key.properties android/key.properties
 ```
+
+---
+
+## 15. MCP 调试服务（内置）
+
+### 15.1 开关与连接
+
+- 入口：`设置 › 诊断 › MCP 调试服务`
+- 默认端口 **8739**，可改 1024–65535；改端口或重置令牌会自动重启服务
+- 地址：`http://<局域网 IP>:<端口>/mcp`，只接受 `POST`，只返回 JSON（不实现 SSE），`GET` 返回 405
+- 鉴权：首次启用自动生成 24 字节令牌，三种写法都认
+  - `Authorization: Bearer <token>`
+  - `?token=<token>`
+  - `X-Mcp-Token: <token>`
+- 开关和令牌存在 SharedPreferences（`mcp.enabled` / `mcp.port` / `mcp.token`），重启应用后如果开着会自动启动
+- 卡片里可复制地址、客户端配置 JSON（`mcpServers` 形式）和令牌
+
+```bash
+curl -s http://192.168.6.99:8739/mcp \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer <token>' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+### 15.2 工具
+
+| 工具 | 作用 |
+|---|---|
+| `app_info` | 版本、平台、局域网地址、当前用户、站源与模块数量 |
+| `log_list` | `kind=diary/gate/native/all` 的日志尾部 |
+| `log_clear` | 清空日记 / 课程入口日志 |
+| `network_log_list` | `module.request`、`module_load`、`module`、`network.browser_request`、`stream.*` 事件 |
+| `module_list` | 已安装模块与加载错误 |
+| `module_get` | 读取模块的 `manifest.json` 与 `main.js` |
+| `module_validate` | 校验模块包（url / zip_base64 / manifest+script），返回 token |
+| `module_save` | 安装或更新模块，默认安装后启用站源 |
+| `module_remove` | 卸载模块 |
+| `module_set_enabled` | 切换站源开关 |
+| `module_search` | 用指定站源真实搜索一次，端到端验证 |
+| `source_list` | 站源、分组、限制级、开关与权限 |
+
+资源：`guoapp://api/mcp`（工具摘要）、`guoapp://schema/module`（模块包格式与调试流程）。
+
+### 15.3 安全边界
+
+- 没有 TLS，只应在可信局域网内开启；令牌泄露等于把调试接口交出去，用完可在卡片里重置
+- 写工具（安装/卸载/切换开关）仍要管理员身份且本地记录未锁定
+- 日志不记录模块输入内容；`module.request` 只记方法、路径和状态码，不记查询串
+- 新增 `module.request` 的位置是 `native/core/provider_host.go` 的 `recordModuleRequest`，`FetchText` 和 `Fetch` 两条路径都会记录
+
+### 15.4 排查模块加载不出来
+
+1. `module_list` 看 `error` 字段（例如“模块未能加载”）
+2. `network_log_list {"source":"<id>"}` 过滤该模块的请求与 `module_load`
+3. `module_search {"source":"<id>","keyword":"…"}` 直接看引擎返回的错误
+4. `module_get` 拉源码，改完 `module_validate` → `module_save` → 再 `module_search`
+
+实例（2026-12-01）：`huangguoai` 1.0.1 的 `api()` 走 `POST /api/edge/request`，站点返回 `503 接口已停用`；直连 `/api/videos/category/...`、`/api/search`、`/api/ranks/...` 仍然返回 200（结构同为 `{data,status,msg}`），因此表现为“分类能看见、列表和搜索全空”。本机实测：`module_search huangguoai` 报“已尝试 16 个域名，最后错误 HTTP 503”，`network_log_list {"source":"huangguoai"}` 能看到 `TEXT /api/edge/request`。
+
+修法（约 4 行，改 `main.js` 的 `api()`）：
+
+```js
+function api(path) {
+  const address = siteBaseUrl + path;
+  const response = host.fetchText({ url: address, referer: siteBaseUrl + "/", mirrors: urlCandidates(address) });
+  return apiReply(response.body);
+}
+```
+
+用 Go 核心对改后的包实测：`CatalogPage` 24 条、`Search("总裁")` 20 条，均无错误。本地包用 `module_save` 装成 1.0.2 会挡住上游同号更新，建议优先推 `guoapp-modules/huangguoai`，本地验证完再移除本地包。

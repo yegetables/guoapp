@@ -504,8 +504,8 @@ func (p *jsProvider) fetchText(ctx context.Context, request jsTextRequest) (jsTe
 			mirrors = append(mirrors, mirror)
 		}
 	}
-	response, err := p.host.FetchText(ctx, TextRequest{URL: request.URL, Referer: request.Referer, UserAgent: request.UserAgent,
-		Cookie: request.Cookie, NoCache: request.NoCache, Body: moduleBody(request.Body), Mirrors: mirrors})
+	response, err := p.host.FetchText(ctx, TextRequest{Source: p.module.manifest.ID, URL: request.URL, Referer: request.Referer,
+		UserAgent: request.UserAgent, Cookie: request.Cookie, NoCache: request.NoCache, Body: moduleBody(request.Body), Mirrors: mirrors})
 	return jsTextResponse{Body: response.Body, URL: response.URL}, err
 }
 
@@ -517,7 +517,7 @@ func (p *jsProvider) fetch(ctx context.Context, request jsFetchRequest, body []b
 		ctx = context.WithValue(ctx, BackgroundCatalogKey{}, true)
 	}
 	return p.host.Fetch(ctx, HTTPRequest{
-		Label: p.module.manifest.Name, Method: request.Method, URL: request.URL, Header: request.Headers,
+		Source: p.module.manifest.ID, Label: p.module.manifest.Name, Method: request.Method, URL: request.URL, Header: request.Headers,
 		Body: body, Timeout: time.Duration(request.TimeoutMS) * time.Millisecond, Limit: request.Limit,
 		FollowRedirects: request.FollowRedirects, AnyStatus: request.AnyStatus, AcceptJSONStatus: request.AcceptStatus, Ticket: request.Ticket,
 		Direct: request.Direct,
