@@ -211,6 +211,7 @@
 - 封面外观与 qinghe-xuetang 的 `StudyCoverScreen.kt` 对齐：
   <https://github.com/yegetables/qinghe-xuetang>
 - 封面里的版本号使用 guoapp 的版本（`DuanjuApp.version`），不是旧青禾的 1.9.5。
+- 封面颜色统一走 `_StudyPalette`（light/dark），亮度取 `Theme.of(context).brightness`，因此跟随应用主题（设置 › 外观）或系统深浅色；深色下背景 `#0E1417`、卡片 `#182226`、文字 `#E6EEF2`、主色 `#5FB59B`。
 
 ---
 
@@ -804,7 +805,16 @@ function api(path) {
 
 传给插件的 `ctx` 是 `{requestId, deadline: null, signal: null}`：不少插件用 `ctx.deadline === null` 判断“无总预算”，传 0 会被当成已超时（黄果短剧就是这样）。
 
-### 16.4 已知限制
+### 16.4 动态域名授权（默认关闭）
+
+- 核心：`native/core/module_hosts.go`，策略存 `<dataDir>/module-hosts.json`（`{allowDynamic, hosts, site}`），按模块 id 记录
+- host API：`host.requestHost(host)`（未开启返回 false；开启后把域名记入该模块）、`host.rememberSite(url)`（记录当前线路）
+- 放行顺序：`manifest.hosts`（含 `*.` 通配）→ 该模块已授权的动态域名
+- 适配层：`ensureEndpoint` 选中线路后先 `requestHost`，通过才 `rememberSite`；关闭时插件退回自己的默认地址
+- UI：模块详情底部「允许访问新域名」开关 + 已授权域名列表 + 清除；MCP 未暴露该开关
+- 这一层是独立实现，将来上游做了动态发现，可以整体替换而不动转换器和适配层
+
+### 16.5 已知限制
 
 - 封面带 `transform`（AES-CBC）时保留地址，由 core 的 `nativeDecodeCover` 解密：里面已内置黄果的 key/iv（`f5d965df75336270` / `97b60394abc2fbe1`），并兼容 `Salted__`、文本 data URL 与 XOR 兜底
 - 其他站点用不同 key 时仍需通用变换：要么让模块自己解密后返回 `data:` 地址（core 封面链路目前只接受 http/https），要么给 cover 增加声明式 transform
