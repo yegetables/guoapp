@@ -39,13 +39,13 @@ class HgHubImporter {
     try {
       decoded = jsonDecode(body);
     } on FormatException {
-      throw AppFailure(tr('这不是有效的 HGhub 订阅清单'));
+      throw AppFailure(tr('这不是有效的插件订阅清单'));
     }
     return parseSubscription(decoded, uri);
   }
 
   static List<HgHubPluginRef> parseSubscription(Object? decoded, Uri base) {
-    if (decoded is! Map) throw AppFailure(tr('这不是有效的 HGhub 订阅清单'));
+    if (decoded is! Map) throw AppFailure(tr('这不是有效的插件订阅清单'));
     final plugins = decoded['plugins'];
     if (plugins is! List || plugins.isEmpty) {
       throw AppFailure(tr('订阅清单里没有插件'));

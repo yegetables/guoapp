@@ -586,8 +586,8 @@ class _ModulesPageState extends State<ModulesPage>
       GroupCard(
         children: [
           SettingsTile(
-            title: tr('导入 HGhub 插件'),
-            subtitle: tr('粘贴 HGhub 订阅清单或单个插件 .js 地址，转换成本地模块'),
+            title: tr('导入第三方插件'),
+            subtitle: tr('粘贴插件订阅清单或单个 .js 地址，转换成本地模块'),
             enabled: enabled,
             onTap: enabled ? _installHgHub : null,
           ),

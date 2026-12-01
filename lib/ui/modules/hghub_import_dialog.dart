@@ -77,7 +77,7 @@ class _HgHubImportDialogState extends State<_HgHubImportDialog> {
   Widget build(BuildContext context) {
     final plugins = _plugins;
     return AlertDialog(
-      title: Text(tr('导入 HGhub 插件')),
+      title: Text(tr('导入第三方插件')),
       content: SizedBox(
         width: 460,
         child: SingleChildScrollView(
@@ -87,7 +87,7 @@ class _HgHubImportDialogState extends State<_HgHubImportDialog> {
             spacing: 12,
             children: [
               Text(
-                tr('粘贴 HGhub 订阅清单（manifest.json）或单个插件 .js 的地址。'),
+                tr('粘贴插件订阅清单（manifest.json）或单个插件 .js 的地址。'),
                 style: const TextStyle(fontSize: 12),
               ),
               Row(
