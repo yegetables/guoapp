@@ -489,6 +489,21 @@ func (p *jsProvider) hostObject(instance *jsInstance) *goja.Object {
 		"saveState": func(name, value string) error {
 			return p.host.SaveState(moduleStatePrefix+id+"-"+name, []byte(value))
 		},
+		"requestHost": func(host string) bool {
+			dynamic, ok := p.host.(interface {
+				RequestModuleHost(string, string) bool
+			})
+			return ok && dynamic.RequestModuleHost(id, host)
+		},
+		"rememberSite": func(address string) error {
+			memory, ok := p.host.(interface {
+				RememberModuleSite(string, string) error
+			})
+			if !ok {
+				return errors.New("当前环境不支持记录线路")
+			}
+			return memory.RememberModuleSite(id, address)
+		},
 		"log": func(message string) {
 			if downloader, ok := p.host.(*Downloader); ok {
 				downloader.recordDiagnostic(diagnosticEvent{Time: time.Now(), Level: "info", Event: "module", Source: id, Message: message})
@@ -539,7 +554,12 @@ func (p *jsProvider) allowedAddress(raw string) error {
 		return errors.New("请求地址无效")
 	}
 	if !p.module.allowsHost(address.Hostname()) {
-		return fmt.Errorf("模块清单未声明访问 %s", address.Hostname())
+		dynamic, ok := p.host.(interface {
+			AllowsDynamicHost(string, string) bool
+		})
+		if !ok || !dynamic.AllowsDynamicHost(p.module.manifest.ID, address.Hostname()) {
+			return fmt.Errorf("模块清单未声明访问 %s", address.Hostname())
+		}
 	}
 	return nil
 }

@@ -71,6 +71,25 @@ class ModuleIndexEntry {
   final bool bundled;
 }
 
+class ModuleHostPolicy {
+  const ModuleHostPolicy({
+    this.allowDynamic = false,
+    this.hosts = const [],
+    this.site = '',
+  });
+
+  factory ModuleHostPolicy.fromJson(Map<String, dynamic> json) =>
+      ModuleHostPolicy(
+        allowDynamic: json['allowDynamic'] == true,
+        hosts: (json['hosts'] as List? ?? const []).whereType<String>().toList(),
+        site: json['site'] as String? ?? '',
+      );
+
+  final bool allowDynamic;
+  final List<String> hosts;
+  final String site;
+}
+
 class ModuleStore {
   const ModuleStore(this.entries, {this.warning = ''});
   final List<ModuleIndexEntry> entries;

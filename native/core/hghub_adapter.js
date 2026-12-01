@@ -61,6 +61,11 @@ function __guoappHgHub(host, meta, factory) {
     }
   }
 
+  function hostOf(address) {
+    const match = /^[a-z]+:\/\/([^\/:?#]+)/i.exec(String(address || ''));
+    return match ? match[1] : '';
+  }
+
   async function ensureEndpoint() {
     if (state.endpoint !== null) return;
     const site = preferredSite();
@@ -69,19 +74,27 @@ function __guoappHgHub(host, meta, factory) {
       return;
     }
     const caps = plugin();
-    if (caps && caps.endpoints && typeof caps.endpoints.list === 'function') {
+    if (!caps || !caps.endpoints || typeof caps.endpoints.list !== 'function') return;
+    try {
+      const list = await caps.endpoints.list({}, context);
+      if (!Array.isArray(list) || !list.length) return;
+      const entry = list[0];
+      if (!entry || typeof entry.url !== 'string' || !entry.url) return;
+      let allowed = false;
       try {
-        const list = await caps.endpoints.list({}, context);
-        if (Array.isArray(list) && list.length) {
-          const entry = list[0];
-          if (entry && typeof entry.url === 'string' && entry.url) {
-            state.endpoint = entry;
-            return;
-          }
-        }
+        allowed = host.requestHost(hostOf(entry.url));
       } catch (error) {
-        /* 拿不到线路时交给插件自己的兜底地址 */
+        allowed = false;
       }
+      if (!allowed) return;
+      state.endpoint = entry;
+      try {
+        host.rememberSite(entry.url);
+      } catch (error) {
+        /* 记录失败不影响本次使用 */
+      }
+    } catch (error) {
+      /* 拿不到线路时交给插件自己的兜底地址 */
     }
   }
 

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -180,7 +181,11 @@ class _ModulesPageState extends State<ModulesPage>
     if (!mounted) return;
     final accepted = await showDialog<bool>(
       context: context,
-      builder: (_) => _ModuleDialog(module: module, install: true),
+      builder: (_) => _ModuleDialog(
+        module: module,
+        install: true,
+        admin: _store.profile.admin,
+      ),
     );
     if (accepted != true) return;
     _show(await _applyInstall(module) ?? tr('{0} 已安装', [module.name]));
@@ -369,7 +374,11 @@ class _ModulesPageState extends State<ModulesPage>
 
   Future<void> _details(SourceModule module) => showDialog<void>(
     context: context,
-    builder: (_) => _ModuleDialog(module: module, install: false),
+    builder: (_) => _ModuleDialog(
+      module: module,
+      install: false,
+      admin: _store.profile.admin,
+    ),
   );
 
   Future<void> _menu(SourceModule module, ModuleIndexEntry? update) =>
@@ -1175,10 +1184,12 @@ class _ModuleDetails extends StatelessWidget {
   const _ModuleDetails({
     required this.module,
     required this.install,
+    required this.admin,
     this.notes = const [],
   });
   final SourceModule module;
   final bool install;
+  final bool admin;
   final List<Widget> notes;
 
   @override
@@ -1227,6 +1238,8 @@ class _ModuleDetails extends StatelessWidget {
             )
           else
             for (final (title, body, _) in facts) _ModuleFact(title, body),
+          if (!install && module.installed)
+            _ModuleHostsSection(module: module, admin: admin),
         ],
       ),
     );
@@ -1338,9 +1351,14 @@ class _FullTextDialogState extends State<_FullTextDialog> {
 }
 
 class _ModuleDialog extends StatelessWidget {
-  const _ModuleDialog({required this.module, required this.install});
+  const _ModuleDialog({
+    required this.module,
+    required this.install,
+    required this.admin,
+  });
   final SourceModule module;
   final bool install;
+  final bool admin;
 
   @override
   Widget build(BuildContext context) => AlertDialog(
@@ -1351,7 +1369,7 @@ class _ModuleDialog extends StatelessWidget {
           ? tr('更新 {0}？', [module.name])
           : tr('安装 {0}？', [module.name]),
     ),
-    content: _ModuleDetails(module: module, install: install),
+    content: _ModuleDetails(module: module, install: install, admin: admin),
     actions: [
       if (install) ...[
         FocusRing(
@@ -1409,6 +1427,7 @@ class _ModuleMenu extends StatelessWidget {
       content: _ModuleDetails(
         module: module,
         install: false,
+        admin: admin,
         notes: [
           if (module.error.isNotEmpty)
             Text(module.error, style: TextStyle(color: colors.error)),
@@ -1457,6 +1476,117 @@ class _ModuleMenu extends StatelessWidget {
             label: Text(enabled ? tr('禁用') : tr('启用')),
           ),
         ),
+      ],
+    );
+  }
+}
+
+class _ModuleHostsSection extends StatefulWidget {
+  const _ModuleHostsSection({required this.module, required this.admin});
+
+  final SourceModule module;
+  final bool admin;
+
+  @override
+  State<_ModuleHostsSection> createState() => _ModuleHostsSectionState();
+}
+
+class _ModuleHostsSectionState extends State<_ModuleHostsSection> {
+  ModuleHostPolicy? _policy;
+  var _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    try {
+      final policy = await AppScope.of(
+        context,
+      ).repository.moduleHosts(widget.module.id);
+      if (mounted) setState(() => _policy = policy);
+    } catch (_) {
+      /* 读取失败时保持隐藏，不影响模块详情 */
+    }
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await action();
+      await _load();
+    } catch (failure) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$failure')));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final policy = _policy;
+    if (policy == null) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Divider(height: 24),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          value: policy.allowDynamic,
+          onChanged: widget.admin && !_busy
+              ? (value) => unawaited(
+                  _run(
+                    () => AppScope.of(
+                      context,
+                    ).repository.setModuleAllowDynamic(widget.module.id, value),
+                  ),
+                )
+              : null,
+          title: Text(tr('允许访问新域名'), style: theme.textTheme.titleSmall),
+          subtitle: Text(
+            tr('插件发现的镜像线路会记录在下方，可随时关闭或清除'),
+            style: theme.textTheme.bodySmall,
+          ),
+        ),
+        if (policy.site.isNotEmpty)
+          Text(tr('当前线路：{0}', [policy.site]), style: theme.textTheme.bodySmall),
+        if (policy.hosts.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final host in policy.hosts)
+                  Chip(label: Text(host, style: const TextStyle(fontSize: 11))),
+              ],
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: _busy
+                  ? null
+                  : () => unawaited(
+                      _run(
+                        () => AppScope.of(
+                          context,
+                        ).repository.clearModuleHosts(widget.module.id),
+                      ),
+                    ),
+              child: Text(tr('清除已授权域名')),
+            ),
+          ),
+        ],
       ],
     );
   }

@@ -32,6 +32,8 @@ type Downloader struct {
 	reservations      map[uint64]func()
 	providerMu        sync.Mutex
 	providerHosts     map[string]string
+	hostPolicies      map[string]moduleHostPolicy
+	hostsLoaded       bool
 	providersMu       sync.Mutex
 	providers         map[string]Provider
 	providerRevisions map[string]uint64
@@ -100,6 +102,7 @@ type nativeInput struct {
 	URL             string                  `json:"url"`
 	Token           string                  `json:"token"`
 	Script          string                  `json:"script"`
+	Allow           bool                    `json:"allow"`
 }
 
 type nativeCatalogResult struct {
@@ -405,6 +408,17 @@ func nativeDispatch(input nativeInput) (any, error) {
 		return engine.prepareModule(ctx, input.File, input.URL, input.Source, input.Bundled)
 	case "convertHgHub":
 		return engine.convertHgHub(input.Script)
+	case "moduleHosts":
+		return engine.downloader.ModuleHosts(input.Source), nil
+	case "moduleHostsCommand":
+		switch input.Command {
+		case "allow":
+			return true, engine.downloader.SetModuleAllowDynamic(input.Source, input.Allow)
+		case "clear":
+			return true, engine.downloader.ClearModuleHosts(input.Source)
+		default:
+			return nil, errors.New("不支持的动态域名操作")
+		}
 	case "installModule":
 		return engine.installModule(input.Token)
 	case "uninstallModule":

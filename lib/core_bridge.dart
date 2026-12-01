@@ -196,7 +196,11 @@ abstract class AppRepository {
     bool bundled = false,
   }) async => throw AppFailure(tr('当前环境不支持安装模块'));
   Future<SourceModule> convertHgHub(String source) async =>
-      throw AppFailure(tr('当前环境不支持 HGhub 导入'));
+      throw AppFailure(tr('当前环境不支持插件导入'));
+  Future<ModuleHostPolicy> moduleHosts(String id) async =>
+      const ModuleHostPolicy();
+  Future<void> setModuleAllowDynamic(String id, bool allow) async {}
+  Future<void> clearModuleHosts(String id) async {}
   Future<String> installModule(String token) async =>
       throw AppFailure(tr('当前环境不支持安装模块'));
   Future<void> uninstallModule(String id) async =>
@@ -1048,6 +1052,35 @@ class NativeRepository extends AppRepository {
     return SourceModule.fromJson(
       await _call({'action': 'convertHgHub', 'script': source}),
     );
+  }
+
+  @override
+  Future<ModuleHostPolicy> moduleHosts(String id) async {
+    _adminPermission();
+    return ModuleHostPolicy.fromJson(
+      await _call({'action': 'moduleHosts', 'source': id}),
+    );
+  }
+
+  @override
+  Future<void> setModuleAllowDynamic(String id, bool allow) async {
+    _adminPermission();
+    await _call({
+      'action': 'moduleHostsCommand',
+      'source': id,
+      'command': 'allow',
+      'allow': allow,
+    });
+  }
+
+  @override
+  Future<void> clearModuleHosts(String id) async {
+    _adminPermission();
+    await _call({
+      'action': 'moduleHostsCommand',
+      'source': id,
+      'command': 'clear',
+    });
   }
 
   @override
