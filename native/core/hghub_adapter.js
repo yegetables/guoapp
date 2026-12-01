@@ -476,7 +476,7 @@ function __guoappHgHub(host, meta, factory) {
     const cover = card && card.cover;
     if (!cover) return '';
     if (typeof cover === 'string') return cover;
-    if (cover.transform) return '';
+    // 带 transform 的封面仍交给 guoapp：core 的封面链路会按内置规则解密
     return typeof cover.url === 'string' ? cover.url : '';
   }
 

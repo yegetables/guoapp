@@ -202,8 +202,8 @@ func TestConvertHgHubEndToEnd(t *testing.T) {
 	if err != nil || len(items) != 1 || items[0].Title != "作品一" || !more {
 		t.Fatalf("catalog = %+v, %v, %v", items, more, err)
 	}
-	if items[0].Cover != "" {
-		t.Fatalf("带变换的封面应当被丢弃，得到 %q", items[0].Cover)
+	if items[0].Cover != "https://pic.example.com/1.jpg" {
+		t.Fatalf("封面地址应保留，得到 %q", items[0].Cover)
 	}
 	if len(host.requests) == 0 || !strings.Contains(string(host.requests[0].Body), `"page":"1"`) {
 		t.Fatalf("请求体 = %s", host.requests[0].Body)

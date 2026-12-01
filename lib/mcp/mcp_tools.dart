@@ -191,9 +191,9 @@ class McpTools {
       run: _moduleSearch,
     ),
     McpTool(
-      name: 'module_import_hghub',
+      name: 'module_import_plugin',
       description:
-          '把 HGhub 订阅清单或单个插件 .js 转成 guoapp 模块并安装。传 url（清单或 .js），或直接传 source。',
+          '把第三方插件（HPP 1.0）订阅清单或单个 .js 转成 guoapp 模块并安装。传 url（清单或 .js），或直接传 source。',
       schema: _object({
         'url': {'type': 'string'},
         'source': {'type': 'string'},

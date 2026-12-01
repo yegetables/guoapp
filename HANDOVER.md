@@ -777,7 +777,7 @@ function api(path) {
 - `模块 › 手动 › 导入 HGhub 插件`，粘贴订阅清单（`manifest.json`）或单个 `.js` 地址
 - 订阅清单格式：`{name, description, plugins:[{id,name,version,url}]}`，相对地址按清单 URL 解析
 - 转换在 Go core 完成（action `convertHgHub`），产物是普通 guoapp 模块（zip：`manifest.json` + `main.js`），走现有 `prepareModule`/`installModule` 流程
-- 也可以用 MCP 的 `module_import_hghub {url|source}` 远程导入并立刻验证
+- 也可以用 MCP 的 `module_import_plugin {url|source}` 远程导入并立刻验证
 
 ### 16.2 转换规则
 
@@ -806,7 +806,8 @@ function api(path) {
 
 ### 16.4 已知限制
 
-- 封面带 `transform`（AES-CBC）时直接丢弃，显示为无封面；封面链路在 core 里下载到文件，没有变换钩子
+- 封面带 `transform`（AES-CBC）时保留地址，由 core 的 `nativeDecodeCover` 解密：里面已内置黄果的 key/iv（`f5d965df75336270` / `97b60394abc2fbe1`），并兼容 `Salted__`、文本 data URL 与 XOR 兜底
+- 其他站点用不同 key 时仍需通用变换：要么让模块自己解密后返回 `data:` 地址（core 封面链路目前只接受 http/https），要么给 cover 增加声明式 transform
 - 动态发现的镜像域名不在 `hosts` 里，请求会被拒绝（黄果会退回主站）
 - `HPP 的 home/feed/comments` 不映射，只提供分类、搜索、详情、播放
 - 插件执行在现有模块沙箱内，域名白名单与模块相同
