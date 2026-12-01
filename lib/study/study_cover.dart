@@ -10,12 +10,54 @@ import 'study_diagnostics.dart';
 import 'study_gate.dart';
 import 'study_store.dart';
 
-const _mist = Color(0xFFF3F6F7);
-const _ink = Color(0xFF172B36);
-const _pine = Color(0xFF2D6A5B);
-const _muted = Color(0xFF6B7881);
-const _line = Color(0xFFE3E9EB);
-const _paper = Color(0xFFF1F8F4);
+class _StudyPalette {
+  const _StudyPalette({
+    required this.mist,
+    required this.ink,
+    required this.pine,
+    required this.muted,
+    required this.line,
+    required this.paper,
+    required this.card,
+    required this.brightness,
+  });
+
+  final Color mist;
+  final Color ink;
+  final Color pine;
+  final Color muted;
+  final Color line;
+  final Color paper;
+  final Color card;
+  final Brightness brightness;
+
+  static const light = _StudyPalette(
+    mist: Color(0xFFF3F6F7),
+    ink: Color(0xFF172B36),
+    pine: Color(0xFF2D6A5B),
+    muted: Color(0xFF6B7881),
+    line: Color(0xFFE3E9EB),
+    paper: Color(0xFFF1F8F4),
+    card: Colors.white,
+    brightness: Brightness.light,
+  );
+
+  static const dark = _StudyPalette(
+    mist: Color(0xFF0E1417),
+    ink: Color(0xFFE6EEF2),
+    pine: Color(0xFF5FB59B),
+    muted: Color(0xFF93A4AC),
+    line: Color(0xFF243136),
+    paper: Color(0xFF14201E),
+    card: Color(0xFF182226),
+    brightness: Brightness.dark,
+  );
+}
+
+_StudyPalette _paletteOf(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark
+    ? _StudyPalette.dark
+    : _StudyPalette.light;
 
 const _tabs = ['学习', '课程', '发现', '我的'];
 const _tabIcons = [
@@ -170,7 +212,7 @@ class _StudyCoverPageState extends State<StudyCoverPage>
     final unlock = await showDialog<bool>(
       context: context,
       builder: (_) => Theme(
-        data: _studyTheme(),
+        data: _studyTheme(_paletteOf(context)),
         child: _StudyGateDialog(storeOf: () => widget.store),
       ),
     );
@@ -192,7 +234,7 @@ class _StudyCoverPageState extends State<StudyCoverPage>
     final minutes = await showDialog<int>(
       context: context,
       builder: (_) => Theme(
-        data: _studyTheme(),
+        data: _studyTheme(_paletteOf(context)),
         child: _StudyGraceDialog(current: _gate.graceMinutes),
       ),
     );
@@ -204,8 +246,10 @@ class _StudyCoverPageState extends State<StudyCoverPage>
   Future<void> _openDiagnostics() async {
     await showDialog<void>(
       context: context,
-      builder: (_) =>
-          Theme(data: _studyTheme(), child: const StudyDiagnosticsDialog()),
+      builder: (_) => Theme(
+        data: _studyTheme(_paletteOf(context)),
+        child: const StudyDiagnosticsDialog(),
+      ),
     );
   }
 
@@ -213,7 +257,7 @@ class _StudyCoverPageState extends State<StudyCoverPage>
     final goal = await showDialog<int>(
       context: context,
       builder: (_) => Theme(
-        data: _studyTheme(),
+        data: _studyTheme(_paletteOf(context)),
         child: _StudyGoalDialog(current: _record.goalMinutes),
       ),
     );
@@ -226,7 +270,7 @@ class _StudyCoverPageState extends State<StudyCoverPage>
     final name = await showDialog<String>(
       context: context,
       builder: (_) => Theme(
-        data: _studyTheme(),
+        data: _studyTheme(_paletteOf(context)),
         child: _StudyNicknameDialog(current: _record.nickname),
       ),
     );
@@ -245,12 +289,20 @@ class _StudyCoverPageState extends State<StudyCoverPage>
         .where((item) => item.id == _lessonId)
         .firstOrNull;
     return Theme(
-      data: _studyTheme(),
+      data: _studyTheme(_paletteOf(context)),
       child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: SystemUiOverlayStyle.dark.copyWith(
+        value: SystemUiOverlayStyle(
           statusBarColor: Colors.transparent,
-          systemNavigationBarColor: Colors.white,
-          systemNavigationBarIconBrightness: Brightness.dark,
+          statusBarIconBrightness:
+              _paletteOf(context).brightness == Brightness.dark
+              ? Brightness.light
+              : Brightness.dark,
+          statusBarBrightness: _paletteOf(context).brightness,
+          systemNavigationBarColor: _paletteOf(context).mist,
+          systemNavigationBarIconBrightness:
+              _paletteOf(context).brightness == Brightness.dark
+              ? Brightness.light
+              : Brightness.dark,
         ),
         child: PopScope(
           canPop: !_subpageOpen,
@@ -258,7 +310,7 @@ class _StudyCoverPageState extends State<StudyCoverPage>
             if (!didPop) _closeSubpage();
           },
           child: Scaffold(
-            backgroundColor: _mist,
+            backgroundColor: _paletteOf(context).mist,
             body: SafeArea(
               child: lesson != null
                   ? _StudyReader(
@@ -336,23 +388,36 @@ class _StudyCoverPageState extends State<StudyCoverPage>
   );
 }
 
-ThemeData _studyTheme() => ThemeData(
-  useMaterial3: true,
-  scaffoldBackgroundColor: _mist,
-  colorScheme: const ColorScheme.light(
-    primary: _pine,
-    onPrimary: Colors.white,
-    primaryContainer: Color(0xFFE7F1ED),
-    onPrimaryContainer: _pine,
-    secondaryContainer: Color(0xFFE7F1ED),
-    onSecondaryContainer: _pine,
-    surface: Colors.white,
-    onSurface: _ink,
-    onSurfaceVariant: _muted,
-    outline: _line,
-    error: Color(0xFFB3261E),
-  ),
-);
+ThemeData _studyTheme(_StudyPalette palette) {
+  final scheme =
+      ColorScheme.fromSeed(
+        seedColor: palette.pine,
+        brightness: palette.brightness,
+      ).copyWith(
+        primary: palette.pine,
+        onPrimary: Colors.white,
+        primaryContainer: palette.brightness == Brightness.dark
+            ? const Color(0xFF1E3A33)
+            : const Color(0xFFE7F1ED),
+        onPrimaryContainer: palette.pine,
+        secondaryContainer: palette.brightness == Brightness.dark
+            ? const Color(0xFF1E3A33)
+            : const Color(0xFFE7F1ED),
+        onSecondaryContainer: palette.pine,
+        surface: palette.card,
+        onSurface: palette.ink,
+        onSurfaceVariant: palette.muted,
+        outline: palette.line,
+        error: palette.brightness == Brightness.dark
+            ? const Color(0xFFFFB4AB)
+            : const Color(0xFFB3261E),
+      );
+  return ThemeData(
+    useMaterial3: true,
+    scaffoldBackgroundColor: palette.mist,
+    colorScheme: scheme,
+  );
+}
 
 class _StudyTabBar extends StatelessWidget {
   const _StudyTabBar({required this.selected, required this.onSelect});
@@ -362,7 +427,7 @@ class _StudyTabBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: Colors.white,
+    color: _paletteOf(context).card,
     child: Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(
@@ -394,7 +459,9 @@ class _StudyTabBar extends StatelessWidget {
                           child: Icon(
                             _tabIcons[index],
                             size: 22,
-                            color: selected == label ? _pine : _muted,
+                            color: selected == label
+                                ? _paletteOf(context).pine
+                                : _paletteOf(context).muted,
                           ),
                         ),
                         const SizedBox(height: 4),
@@ -402,7 +469,9 @@ class _StudyTabBar extends StatelessWidget {
                           label,
                           style: TextStyle(
                             fontSize: 11,
-                            color: selected == label ? _pine : _muted,
+                            color: selected == label
+                                ? _paletteOf(context).pine
+                                : _paletteOf(context).muted,
                             fontWeight: selected == label
                                 ? FontWeight.w600
                                 : FontWeight.w400,
@@ -447,7 +516,11 @@ class _StudyHome extends StatelessWidget {
           const SizedBox(height: 18),
           Row(
             children: [
-              const Icon(Icons.auto_stories_rounded, size: 25, color: _pine),
+              Icon(
+                Icons.auto_stories_rounded,
+                size: 25,
+                color: _paletteOf(context).pine,
+              ),
               const SizedBox(width: 9),
               const Expanded(
                 child: Text(
@@ -458,7 +531,10 @@ class _StudyHome extends StatelessWidget {
               IconButton(
                 onPressed: onSearch,
                 tooltip: '搜索课程',
-                icon: const Icon(Icons.search_rounded, color: _ink),
+                icon: Icon(
+                  Icons.search_rounded,
+                  color: _paletteOf(context).ink,
+                ),
               ),
             ],
           ),
@@ -467,19 +543,22 @@ class _StudyHome extends StatelessWidget {
             padding: const EdgeInsets.only(top: 22, bottom: 12),
             child: Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Text(
                     '学习记录',
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
-                      color: _ink,
+                      color: _paletteOf(context).ink,
                     ),
                   ),
                 ),
                 Text(
                   '${today.month}月${today.day}日 ${_weekdayNames[today.weekday - 1]}',
-                  style: const TextStyle(fontSize: 12, color: _muted),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: _paletteOf(context).muted,
+                  ),
                 ),
               ],
             ),
@@ -566,9 +645,11 @@ class _StudyWeekCell extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(vertical: 10),
     decoration: BoxDecoration(
-      color: learned ? _pine : Colors.white,
+      color: learned ? _paletteOf(context).pine : _paletteOf(context).card,
       borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: _isToday ? _pine : Colors.transparent),
+      border: Border.all(
+        color: _isToday ? _paletteOf(context).pine : Colors.transparent,
+      ),
     ),
     child: Column(
       spacing: 7,
@@ -577,7 +658,9 @@ class _StudyWeekCell extends StatelessWidget {
           label,
           style: TextStyle(
             fontSize: 10,
-            color: learned ? Colors.white.withValues(alpha: 0.65) : _muted,
+            color: learned
+                ? Colors.white.withValues(alpha: 0.65)
+                : _paletteOf(context).muted,
           ),
         ),
         Text(
@@ -585,7 +668,7 @@ class _StudyWeekCell extends StatelessWidget {
           style: TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w500,
-            color: learned ? Colors.white : _ink,
+            color: learned ? Colors.white : _paletteOf(context).ink,
           ),
         ),
       ],
@@ -615,7 +698,7 @@ class _StudyLessonSpotlight extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: Material(
-        color: _pine,
+        color: _paletteOf(context).pine,
         borderRadius: BorderRadius.circular(20),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -629,18 +712,18 @@ class _StudyLessonSpotlight extends StatelessWidget {
                 Row(
                   spacing: 8,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.menu_book_rounded,
                       size: 18,
-                      color: _paper,
+                      color: _paletteOf(context).paper,
                     ),
                     Expanded(
                       child: Text(
                         course.title,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 13,
                           height: 19 / 13,
-                          color: _paper,
+                          color: _paletteOf(context).paper,
                         ),
                       ),
                     ),
@@ -664,10 +747,10 @@ class _StudyLessonSpotlight extends StatelessWidget {
                   child: Text(
                     '第 ${course.lessons.indexOf(next) + 1} / ${course.lessons.length} 课 · '
                     '阅读约 ${next.minutes} 分钟',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       height: 18 / 12,
-                      color: _paper,
+                      color: _paletteOf(context).paper,
                     ),
                   ),
                 ),
@@ -678,8 +761,8 @@ class _StudyLessonSpotlight extends StatelessWidget {
                       horizontal: 15,
                       vertical: 8,
                     ),
-                    decoration: const BoxDecoration(
-                      color: _paper,
+                    decoration: BoxDecoration(
+                      color: _paletteOf(context).paper,
                       shape: BoxShape.rectangle,
                       borderRadius: BorderRadius.all(Radius.circular(99)),
                     ),
@@ -689,16 +772,16 @@ class _StudyLessonSpotlight extends StatelessWidget {
                       children: [
                         Text(
                           action,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
-                            color: _pine,
+                            color: _paletteOf(context).pine,
                           ),
                         ),
-                        const Icon(
+                        Icon(
                           Icons.chevron_right_rounded,
                           size: 18,
-                          color: _pine,
+                          color: _paletteOf(context).pine,
                         ),
                       ],
                     ),
@@ -803,9 +886,9 @@ class _StudyCatalogState extends State<_StudyCatalog> {
               IconButton(
                 onPressed: widget.onJoin,
                 tooltip: '加入新课程',
-                icon: const Icon(
+                icon: Icon(
                   Icons.add_circle_outline_rounded,
-                  color: _pine,
+                  color: _paletteOf(context).pine,
                 ),
               ),
             ],
@@ -830,14 +913,14 @@ class _StudyCatalogState extends State<_StudyCatalog> {
                         icon: const Icon(Icons.close_rounded),
                       ),
                 filled: true,
-                fillColor: Colors.white,
+                fillColor: _paletteOf(context).card,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(color: _line),
+                  borderSide: BorderSide(color: _paletteOf(context).line),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(color: _line),
+                  borderSide: BorderSide(color: _paletteOf(context).line),
                 ),
               ),
             ),
@@ -883,10 +966,10 @@ class _StudyCatalogState extends State<_StudyCatalog> {
                 children: [
                   Text(
                     query.isEmpty ? '暂无「$_filter」课程' : '没有找到匹配的课程',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
-                      color: _ink,
+                      color: _paletteOf(context).ink,
                     ),
                   ),
                   TextButton(
@@ -962,14 +1045,18 @@ class _StudyCoursePage extends StatelessWidget {
       ),
       Text(
         course.intro,
-        style: const TextStyle(fontSize: 14, height: 23 / 14, color: _muted),
+        style: TextStyle(
+          fontSize: 14,
+          height: 23 / 14,
+          color: _paletteOf(context).muted,
+        ),
       ),
       Padding(
         padding: const EdgeInsets.only(top: 18, bottom: 20),
         child: Text(
           '${course.lessons.length} 课时 · 已完成 '
           '${course.lessons.where((lesson) => record.completed.contains(lesson.id)).length} 课时',
-          style: const TextStyle(fontSize: 12, color: _pine),
+          style: TextStyle(fontSize: 12, color: _paletteOf(context).pine),
         ),
       ),
       for (final (index, lesson) in course.lessons.indexed)
@@ -983,10 +1070,10 @@ class _StudyCoursePage extends StatelessWidget {
                   width: 38,
                   child: Text(
                     '${index + 1}'.padLeft(2, '0'),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w600,
-                      color: _pine,
+                      color: _paletteOf(context).pine,
                     ),
                   ),
                 ),
@@ -1007,7 +1094,10 @@ class _StudyCoursePage extends StatelessWidget {
                           record.completed.contains(lesson.id)
                               ? '已完成'
                               : '阅读约 ${lesson.minutes} 分钟',
-                          style: const TextStyle(fontSize: 12, color: _muted),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: _paletteOf(context).muted,
+                          ),
                         ),
                       ),
                     ],
@@ -1018,7 +1108,7 @@ class _StudyCoursePage extends StatelessWidget {
                       ? Icons.check_circle_rounded
                       : Icons.chevron_right_rounded,
                   size: 20,
-                  color: _pine,
+                  color: _paletteOf(context).pine,
                 ),
               ],
             ),
@@ -1077,7 +1167,7 @@ class _StudyReaderState extends State<_StudyReader> {
           padding: const EdgeInsets.only(top: 12),
           child: Text(
             course.subject,
-            style: const TextStyle(fontSize: 12, color: _pine),
+            style: TextStyle(fontSize: 12, color: _paletteOf(context).pine),
           ),
         ),
         Padding(
@@ -1095,7 +1185,7 @@ class _StudyReaderState extends State<_StudyReader> {
         Text(
           '阅读约 ${lesson.minutes} 分钟 · '
           '${record.completed.contains(lesson.id) ? '已完成' : '未完成'}',
-          style: const TextStyle(fontSize: 12, color: _muted),
+          style: TextStyle(fontSize: 12, color: _paletteOf(context).muted),
         ),
         Padding(
           padding: const EdgeInsets.only(top: 24),
@@ -1107,10 +1197,10 @@ class _StudyReaderState extends State<_StudyReader> {
                 for (final paragraph in lesson.paragraphs)
                   Text(
                     paragraph,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 16,
                       height: 29 / 16,
-                      color: _ink,
+                      color: _paletteOf(context).ink,
                     ),
                   ),
               ],
@@ -1145,10 +1235,10 @@ class _StudyReaderState extends State<_StudyReader> {
                   padding: const EdgeInsets.only(top: 12),
                   child: Text(
                     '${_choice == lesson.check.answer ? '回答正确。' : '再想一想。'}${lesson.check.explanation}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 13,
                       height: 21 / 13,
-                      color: _pine,
+                      color: _paletteOf(context).pine,
                     ),
                   ),
                 ),
@@ -1167,14 +1257,14 @@ class _StudyReaderState extends State<_StudyReader> {
             hintText: '记下一个概念，或写出自己的理解。',
             hintStyle: const TextStyle(fontSize: 14),
             filled: true,
-            fillColor: Colors.white,
+            fillColor: _paletteOf(context).card,
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: _line),
+              borderSide: BorderSide(color: _paletteOf(context).line),
             ),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: _line),
+              borderSide: BorderSide(color: _paletteOf(context).line),
             ),
           ),
         ),
@@ -1218,11 +1308,11 @@ class _StudyReaderState extends State<_StudyReader> {
               child: const Text('学习下一课'),
             ),
           ),
-        const Padding(
+        Padding(
           padding: EdgeInsets.only(top: 16, bottom: 24),
           child: Text(
             '学习进度与笔记保存在这台设备上。',
-            style: TextStyle(fontSize: 11, color: _muted),
+            style: TextStyle(fontSize: 11, color: _paletteOf(context).muted),
           ),
         ),
       ],
@@ -1247,9 +1337,9 @@ class _StudyQuizOption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tint = wrong ? const Color(0xFFAC713B) : _pine;
+    final tint = wrong ? const Color(0xFFAC713B) : _paletteOf(context).pine;
     return Material(
-      color: selected ? tint.withValues(alpha: 0.1) : _mist,
+      color: selected ? tint.withValues(alpha: 0.1) : _paletteOf(context).mist,
       borderRadius: BorderRadius.circular(9),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -1306,11 +1396,15 @@ class _StudyNotes extends StatelessWidget {
       onBack: onBack,
       children: [
         if (noted.isEmpty)
-          const Padding(
+          Padding(
             padding: EdgeInsets.only(top: 24),
             child: Text(
               '还没有学习笔记。阅读课程时，可以随手记下自己的理解。',
-              style: TextStyle(fontSize: 14, height: 24 / 14, color: _muted),
+              style: TextStyle(
+                fontSize: 14,
+                height: 24 / 14,
+                color: _paletteOf(context).muted,
+              ),
             ),
           ),
         for (final lesson in noted)
@@ -1334,7 +1428,10 @@ class _StudyNotes extends StatelessWidget {
                       record.notes[lesson.id] ?? '',
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 13, color: _muted),
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: _paletteOf(context).muted,
+                      ),
                     ),
                   ),
                 ],
@@ -1373,9 +1470,12 @@ class _StudyDiscover extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                  Text(
                     '学习方法',
-                    style: TextStyle(fontSize: 11, color: _pine),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: _paletteOf(context).pine,
+                    ),
                   ),
                   Padding(
                     padding: const EdgeInsets.only(top: 10, bottom: 8),
@@ -1389,10 +1489,10 @@ class _StudyDiscover extends StatelessWidget {
                   ),
                   Text(
                     tip.$2,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14,
                       height: 23 / 14,
-                      color: _muted,
+                      color: _paletteOf(context).muted,
                     ),
                   ),
                   TextButton(
@@ -1465,10 +1565,10 @@ class _StudyProfile extends StatelessWidget {
                     record.nickname.isEmpty
                         ? '青'
                         : String.fromCharCode(record.nickname.runes.first),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.w600,
-                      color: _pine,
+                      color: _paletteOf(context).pine,
                     ),
                   ),
                 ),
@@ -1487,18 +1587,25 @@ class _StudyProfile extends StatelessWidget {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        const Padding(
+                        Padding(
                           padding: EdgeInsets.only(top: 4),
                           child: Text(
                             '个人学习空间',
-                            style: TextStyle(fontSize: 12, color: _muted),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: _paletteOf(context).muted,
+                            ),
                           ),
                         ),
                       ],
                     ),
                   ),
                 ),
-                const Icon(Icons.edit_rounded, size: 18, color: _muted),
+                Icon(
+                  Icons.edit_rounded,
+                  size: 18,
+                  color: _paletteOf(context).muted,
+                ),
               ],
             ),
           ),
@@ -1553,7 +1660,7 @@ class _StudyProfile extends StatelessWidget {
             onLongPress: onDiagnostics,
             child: Text(
               version.isEmpty ? '青禾学堂' : '青禾学堂 · v$version',
-              style: const TextStyle(fontSize: 11, color: _muted),
+              style: TextStyle(fontSize: 11, color: _paletteOf(context).muted),
             ),
           ),
         ),
@@ -1577,7 +1684,7 @@ class _StudyScrollPage extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     children: [
       Container(
-        color: Colors.white,
+        color: _paletteOf(context).card,
         padding: const EdgeInsets.symmetric(horizontal: 6),
         child: Row(
           children: [
@@ -1618,17 +1725,17 @@ class _StudyTitle extends StatelessWidget {
     children: [
       Text(
         title,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 25,
           fontWeight: FontWeight.bold,
-          color: _ink,
+          color: _paletteOf(context).ink,
         ),
       ),
       Padding(
         padding: const EdgeInsets.only(top: 7),
         child: Text(
           subtitle,
-          style: const TextStyle(fontSize: 12, color: _muted),
+          style: TextStyle(fontSize: 12, color: _paletteOf(context).muted),
         ),
       ),
     ],
@@ -1643,7 +1750,7 @@ class _StudyPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: Colors.white,
+    color: _paletteOf(context).card,
     borderRadius: BorderRadius.circular(16),
     clipBehavior: Clip.antiAlias,
     child: InkWell(
@@ -1664,24 +1771,24 @@ class _StudyMetric extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(vertical: 14),
     decoration: BoxDecoration(
-      color: Colors.white,
+      color: _paletteOf(context).card,
       borderRadius: BorderRadius.circular(14),
     ),
     child: Column(
       children: [
         Text(
           value,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 22,
             fontWeight: FontWeight.w600,
-            color: _ink,
+            color: _paletteOf(context).ink,
           ),
         ),
         Padding(
           padding: const EdgeInsets.only(top: 4),
           child: Text(
             label,
-            style: const TextStyle(fontSize: 11, color: _muted),
+            style: TextStyle(fontSize: 11, color: _paletteOf(context).muted),
           ),
         ),
       ],
@@ -1717,7 +1824,7 @@ class _StudySection extends StatelessWidget {
             ),
             child: Text(
               action!,
-              style: const TextStyle(fontSize: 12, color: _pine),
+              style: TextStyle(fontSize: 12, color: _paletteOf(context).pine),
             ),
           ),
       ],
@@ -1768,7 +1875,10 @@ class _StudyCourseCard extends StatelessWidget {
                 children: [
                   Text(
                     course.subject,
-                    style: const TextStyle(fontSize: 11, color: _muted),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: _paletteOf(context).muted,
+                    ),
                   ),
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
@@ -1787,14 +1897,21 @@ class _StudyCourseCard extends StatelessWidget {
                     child: Text(
                       '${course.lessons.length} 课时 · 已学 '
                       '${course.lessons.where((lesson) => record.completed.contains(lesson.id)).length} 课时',
-                      style: const TextStyle(fontSize: 11, color: _muted),
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: _paletteOf(context).muted,
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
           ),
-          const Icon(Icons.chevron_right_rounded, size: 18, color: _muted),
+          Icon(
+            Icons.chevron_right_rounded,
+            size: 18,
+            color: _paletteOf(context).muted,
+          ),
         ],
       ),
     ),
@@ -1850,7 +1967,10 @@ class _StudyJoinedCard extends StatelessWidget {
                 children: [
                   Text(
                     subject,
-                    style: const TextStyle(fontSize: 11, color: _muted),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: _paletteOf(context).muted,
+                    ),
                   ),
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
@@ -1868,14 +1988,21 @@ class _StudyJoinedCard extends StatelessWidget {
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(
                       '$lessons 课时 · 已学 0 课时',
-                      style: const TextStyle(fontSize: 11, color: _muted),
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: _paletteOf(context).muted,
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
           ),
-          const Icon(Icons.chevron_right_rounded, size: 18, color: _muted),
+          Icon(
+            Icons.chevron_right_rounded,
+            size: 18,
+            color: _paletteOf(context).muted,
+          ),
         ],
       ),
     ),
@@ -1899,7 +2026,7 @@ class _StudyMenu extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 8),
     child: Material(
-      color: Colors.white,
+      color: _paletteOf(context).card,
       borderRadius: BorderRadius.circular(14),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -1909,20 +2036,26 @@ class _StudyMenu extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           child: Row(
             children: [
-              Icon(icon, size: 21, color: _pine),
+              Icon(icon, size: 21, color: _paletteOf(context).pine),
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.only(left: 12),
                   child: Text(label, style: const TextStyle(fontSize: 14)),
                 ),
               ),
-              Text(detail, style: const TextStyle(fontSize: 12, color: _muted)),
-              const Padding(
+              Text(
+                detail,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: _paletteOf(context).muted,
+                ),
+              ),
+              Padding(
                 padding: EdgeInsets.only(left: 3),
                 child: Icon(
                   Icons.chevron_right_rounded,
                   size: 17,
-                  color: _muted,
+                  color: _paletteOf(context).muted,
                 ),
               ),
             ],
@@ -2027,11 +2160,11 @@ class _StudyGraceDialog extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Padding(
+        Padding(
           padding: EdgeInsets.only(bottom: 10),
           child: Text(
             '加密课程加入后只在设定时间内保留；离开应用会重新计时，关闭应用后需要重新加入。',
-            style: TextStyle(fontSize: 12, color: _muted),
+            style: TextStyle(fontSize: 12, color: _paletteOf(context).muted),
           ),
         ),
         for (final minutes in StudyGate.graceChoices)
@@ -2046,7 +2179,7 @@ class _StudyGraceDialog extends StatelessWidget {
                         ? Icons.radio_button_checked_rounded
                         : Icons.radio_button_unchecked_rounded,
                     size: 22,
-                    color: _pine,
+                    color: _paletteOf(context).pine,
                   ),
                   const SizedBox(width: 10),
                   Text('$minutes 分钟内有效', style: const TextStyle(fontSize: 15)),
@@ -2088,7 +2221,7 @@ class _StudyGoalDialog extends StatelessWidget {
                         ? Icons.radio_button_checked_rounded
                         : Icons.radio_button_unchecked_rounded,
                     size: 22,
-                    color: _pine,
+                    color: _paletteOf(context).pine,
                   ),
                   const SizedBox(width: 10),
                   Text('每天 $minutes 分钟', style: const TextStyle(fontSize: 15)),
