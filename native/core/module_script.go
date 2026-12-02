@@ -6,17 +6,37 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"reflect"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dop251/goja"
 )
 
+type moduleCallKey struct{}
+
+var moduleCallSequence atomic.Uint64
+
+func newModuleCallID() string {
+	return fmt.Sprintf("%d-%d", time.Now().UnixMilli(), moduleCallSequence.Add(1))
+}
+
+func moduleCallFrom(ctx context.Context) string {
+	if value, ok := ctx.Value(moduleCallKey{}).(string); ok {
+		return value
+	}
+	return ""
+}
+
 const (
 	moduleInstanceLimit = 4
 	moduleCallTimeout   = 60 * time.Second
+	modulePromiseTurns  = 4096
 	moduleQuickTimeout  = 5 * time.Second
 	moduleRedirectLimit = 512
 )
@@ -26,7 +46,7 @@ var moduleInvoker = goja.MustCompile("module-invoker", `(function(exports) {
 		var target = exports[name];
 		if (typeof target !== "function") throw new Error("模块未导出函数 " + name);
 		var result = target.apply(exports, JSON.parse(encoded));
-		if (result instanceof Promise) throw new Error("模块函数 " + name + " 不能是异步函数");
+		if (result instanceof Promise) return result;
 		return JSON.stringify(result === undefined ? null : result);
 	};
 })`, true)
@@ -39,6 +59,7 @@ type jsProvider struct {
 	idle      chan *jsInstance
 	cacheMu   sync.Mutex
 	cache     map[string]moduleCacheEntry
+	jar       http.CookieJar
 }
 
 type jsInstance struct {
@@ -57,6 +78,7 @@ type jsFetchRequest struct {
 	TimeoutMS       int64             `json:"timeoutMs"`
 	Limit           int64             `json:"limit"`
 	FollowRedirects bool              `json:"followRedirects"`
+	Credentials     string            `json:"credentials"`
 	AnyStatus       bool              `json:"anyStatus"`
 	AcceptStatus    []int             `json:"acceptStatus"`
 	Ticket          uint64            `json:"ticket"`
@@ -180,6 +202,9 @@ func moduleMedia(media ProviderMedia) jsMedia {
 func (module *jsModule) provider(host Host) Provider {
 	p := &jsProvider{module: module, host: host, exclusive: make(chan struct{}, 1), cache: map[string]moduleCacheEntry{},
 		slots: make(chan struct{}, moduleInstanceLimit), idle: make(chan *jsInstance, moduleInstanceLimit)}
+	if jar, err := cookiejar.New(nil); err == nil {
+		p.jar = jar
+	}
 	module.active.Store(p)
 	return p
 }
@@ -267,6 +292,7 @@ func (p *jsProvider) ResolveMedia(ctx context.Context, task Task) (ProviderMedia
 func (p *jsProvider) call(ctx context.Context, function string, result any, arguments ...any) error {
 	ctx, cancel := context.WithTimeout(withProxySource(ctx, p.module.manifest.ID), moduleCallTimeout)
 	defer cancel()
+	ctx = context.WithValue(ctx, moduleCallKey{}, newModuleCallID())
 	encoded, err := json.Marshal(arguments)
 	if err != nil {
 		return err
@@ -275,7 +301,14 @@ func (p *jsProvider) call(ctx context.Context, function string, result any, argu
 	if err != nil {
 		return err
 	}
-	defer func() { p.idle <- instance }()
+	discard := false
+	defer func() {
+		if discard {
+			<-p.slots
+			return
+		}
+		p.idle <- instance
+	}()
 	instance.ctx = ctx
 	interrupted := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
@@ -286,11 +319,74 @@ func (p *jsProvider) call(ctx context.Context, function string, result any, argu
 	if !stop() {
 		<-interrupted
 		instance.vm.ClearInterrupt()
+		discard = true
 	}
 	if err != nil {
 		return moduleError(ctx, err)
 	}
-	return json.Unmarshal([]byte(value.String()), result)
+	value, err = settleModuleValue(ctx, instance.vm, value)
+	if err != nil {
+		return moduleError(ctx, err)
+	}
+	if text, ok := value.Export().(string); ok {
+		return json.Unmarshal([]byte(text), result)
+	}
+	if goja.IsUndefined(value) || goja.IsNull(value) {
+		return json.Unmarshal([]byte("null"), result)
+	}
+	jsonObject := instance.vm.Get("JSON").ToObject(instance.vm)
+	stringify, ok := goja.AssertFunction(jsonObject.Get("stringify"))
+	if !ok {
+		return errors.New("模块返回结果无法序列化")
+	}
+	encodedResult, err := stringify(goja.Undefined(), value)
+	if err != nil {
+		return moduleError(ctx, err)
+	}
+	return json.Unmarshal([]byte(encodedResult.String()), result)
+}
+
+func settleModuleValue(ctx context.Context, vm *goja.Runtime, value goja.Value) (goja.Value, error) {
+	promise, ok := value.Export().(*goja.Promise)
+	if !ok {
+		return value, nil
+	}
+	for attempt := 0; promise.State() == goja.PromiseStatePending; attempt++ {
+		if attempt >= modulePromiseTurns {
+			return nil, errors.New("模块异步调用未完成")
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if _, err := vm.RunString("0"); err != nil {
+			return nil, err
+		}
+	}
+	switch promise.State() {
+	case goja.PromiseStateFulfilled:
+		return promise.Result(), nil
+	case goja.PromiseStateRejected:
+		return nil, fmt.Errorf("模块异步调用失败：%s", modulePromiseError(promise.Result()))
+	default:
+		return nil, errors.New("模块异步调用未完成")
+	}
+}
+
+func modulePromiseError(value goja.Value) string {
+	if value == nil {
+		return "未知错误"
+	}
+	if object, ok := value.(*goja.Object); ok {
+		message := object.Get("message")
+		if message != nil && !goja.IsUndefined(message) && !goja.IsNull(message) {
+			code := object.Get("code")
+			if code != nil && !goja.IsUndefined(code) && !goja.IsNull(code) {
+				return code.String() + ": " + message.String()
+			}
+			return message.String()
+		}
+	}
+	return value.String()
 }
 
 func moduleError(ctx context.Context, err error) error {
@@ -348,8 +444,12 @@ func (p *jsProvider) newInstance() (*jsInstance, error) {
 	if err != nil {
 		return nil, moduleError(instance.ctx, err)
 	}
+	hostObject := p.hostObject(instance)
+	if err := p.installGlobals(vm, hostObject); err != nil {
+		return nil, moduleError(instance.ctx, err)
+	}
 	load, _ := goja.AssertFunction(wrapper)
-	if _, err := load(goja.Undefined(), module, exports, p.hostObject(instance)); err != nil {
+	if _, err := load(goja.Undefined(), module, exports, hostObject); err != nil {
 		return nil, moduleError(instance.ctx, err)
 	}
 	invoker, err := vm.RunProgram(moduleInvoker)
@@ -474,6 +574,24 @@ func (p *jsProvider) hostObject(instance *jsInstance) *goja.Object {
 		"saveState": func(name, value string) error {
 			return p.host.SaveState(moduleStatePrefix+id+"-"+name, []byte(value))
 		},
+		"requestHost": func(host string) bool {
+			dynamic, ok := p.host.(interface {
+				RequestModuleHost(string, string) bool
+			})
+			return ok && dynamic.RequestModuleHost(id, host)
+		},
+		"rememberSite": func(address string) error {
+			memory, ok := p.host.(interface {
+				RememberModuleSite(string, string) error
+			})
+			if !ok {
+				return errors.New("当前环境不支持记录线路")
+			}
+			return memory.RememberModuleSite(id, address)
+		},
+		"aborted": func() bool {
+			return instance.ctx.Err() != nil
+		},
 		"log": func(message string) {
 			if downloader, ok := p.host.(*Downloader); ok {
 				downloader.recordDiagnostic(diagnosticEvent{Time: time.Now(), Level: "info", Event: "module", Source: id, Message: message})
@@ -524,7 +642,12 @@ func (p *jsProvider) allowedAddress(raw string) error {
 		return errors.New("请求地址无效")
 	}
 	if !p.module.allowsHost(address.Hostname()) {
-		return fmt.Errorf("模块清单未声明访问 %s", address.Hostname())
+		dynamic, ok := p.host.(interface {
+			AllowsDynamicHost(string, string) bool
+		})
+		if !ok || !dynamic.AllowsDynamicHost(p.module.manifest.ID, address.Hostname()) {
+			return fmt.Errorf("模块清单未声明访问 %s", address.Hostname())
+		}
 	}
 	return nil
 }
@@ -545,8 +668,8 @@ func (p *jsProvider) fetchText(ctx context.Context, request jsTextRequest) (jsTe
 			mirrors = append(mirrors, mirror)
 		}
 	}
-	response, err := p.host.FetchText(ctx, TextRequest{URL: request.URL, Referer: request.Referer, UserAgent: request.UserAgent,
-		Cookie: request.Cookie, NoCache: request.NoCache, Body: moduleBody(request.Body), Mirrors: mirrors})
+	response, err := p.host.FetchText(ctx, TextRequest{Source: p.module.manifest.ID, URL: request.URL, Referer: request.Referer,
+		UserAgent: request.UserAgent, Cookie: request.Cookie, NoCache: request.NoCache, Body: moduleBody(request.Body), Mirrors: mirrors})
 	return jsTextResponse{Body: response.Body, URL: response.URL}, err
 }
 
@@ -554,13 +677,56 @@ func (p *jsProvider) fetch(ctx context.Context, request jsFetchRequest, body []b
 	if err := p.allowedAddress(request.URL); err != nil {
 		return HTTPResponse{}, err
 	}
+	address, _ := url.Parse(request.URL)
+	p.applyCookies(&request, address)
 	if request.Background {
 		ctx = context.WithValue(ctx, BackgroundCatalogKey{}, true)
 	}
-	return p.host.Fetch(ctx, HTTPRequest{
-		Label: p.module.manifest.Name, Method: request.Method, URL: request.URL, Header: request.Headers,
+	response, err := p.host.Fetch(ctx, HTTPRequest{
+		Source: p.module.manifest.ID, Label: p.module.manifest.Name, Method: request.Method, URL: request.URL, Header: request.Headers,
 		Body: body, Timeout: time.Duration(request.TimeoutMS) * time.Millisecond, Limit: request.Limit,
 		FollowRedirects: request.FollowRedirects, AnyStatus: request.AnyStatus, AcceptJSONStatus: request.AcceptStatus, Ticket: request.Ticket,
 		Direct: request.Direct,
 	})
+	if err == nil {
+		p.storeCookies(address, response.Header)
+	}
+	return response, err
+}
+
+func (p *jsProvider) applyCookies(request *jsFetchRequest, address *url.URL) {
+	if p.jar == nil || address == nil || request.Credentials == "omit" {
+		return
+	}
+	cookies := p.jar.Cookies(address)
+	if len(cookies) == 0 {
+		return
+	}
+	header := make(map[string]string, len(request.Headers)+1)
+	for name, value := range request.Headers {
+		header[name] = value
+	}
+	parts := make([]string, 0, len(cookies))
+	if existing := header["Cookie"]; existing != "" {
+		parts = append(parts, existing)
+	}
+	for _, cookie := range cookies {
+		parts = append(parts, cookie.Name+"="+cookie.Value)
+	}
+	header["Cookie"] = strings.Join(parts, "; ")
+	request.Headers = header
+}
+
+func (p *jsProvider) storeCookies(address *url.URL, header map[string][]string) {
+	if p.jar == nil || address == nil {
+		return
+	}
+	values := header["Set-Cookie"]
+	if len(values) == 0 {
+		return
+	}
+	parsed := (&http.Response{Header: http.Header{"Set-Cookie": values}}).Cookies()
+	if len(parsed) > 0 {
+		p.jar.SetCookies(address, parsed)
+	}
 }

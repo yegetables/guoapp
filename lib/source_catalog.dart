@@ -40,11 +40,14 @@ class SourceCatalog {
     final topics = remote.any(
       (category) => category.id.startsWith(topicPrefix),
     );
+    final remoteNames = {for (final category in remote) category.name};
     final local = topics
         ? const <String>[]
-        : ({
-            for (final drama in _library.values) categoryName(drama.category),
-          }.where(names.add).toList()..sort());
+        : ({for (final drama in _library.values) categoryName(drama.category)}
+              .where(names.add)
+              .where((name) => !remoteNames.contains(name))
+              .toList()
+            ..sort());
     return [
       CatalogCategory.all,
       ...remote,

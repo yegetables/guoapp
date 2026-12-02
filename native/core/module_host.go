@@ -10,6 +10,7 @@ import (
 	"crypto/hkdf"
 	"crypto/md5"
 	"crypto/rand"
+	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/base64"
@@ -18,6 +19,7 @@ import (
 	"errors"
 	"io"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -149,6 +151,45 @@ func (p *jsProvider) hostUtilities(instance *jsInstance) map[string]any {
 		},
 		"utf8Encode": func(text string) goja.Value { return bytesValue([]byte(text)) },
 		"utf8Decode": func(data goja.Value) string { return strings.ToValidUTF8(string(bytesOf(data)), "�") },
+		"digest": func(algorithm string, data goja.Value) (goja.Value, error) {
+			payload := bytesOf(data)
+			switch strings.ToLower(strings.TrimSpace(algorithm)) {
+			case "md5":
+				sum := md5.Sum(payload)
+				return bytesValue(sum[:]), nil
+			case "sha1":
+				sum := sha1.Sum(payload)
+				return bytesValue(sum[:]), nil
+			case "sha256":
+				sum := sha256.Sum256(payload)
+				return bytesValue(sum[:]), nil
+			default:
+				return nil, errors.New("不支持的摘要算法")
+			}
+		},
+		"hmac": func(algorithm string, key, data goja.Value) (goja.Value, error) {
+			sum, err := moduleHMAC(algorithm, bytesOf(key), bytesOf(data))
+			if err != nil {
+				return nil, err
+			}
+			return bytesValue(sum), nil
+		},
+		"aesEncrypt": func(mode string, key, iv, aad goja.Value, padding string, data goja.Value) (goja.Value, error) {
+			out, err := moduleAES(mode, bytesOf(key), instance.optionalBytes(iv), instance.optionalBytes(aad), bytesOf(data), padding, true)
+			if err != nil {
+				return nil, err
+			}
+			return bytesValue(out), nil
+		},
+		"aesDecrypt": func(mode string, key, iv, aad goja.Value, padding string, data goja.Value) (goja.Value, error) {
+			out, err := moduleAES(mode, bytesOf(key), instance.optionalBytes(iv), instance.optionalBytes(aad), bytesOf(data), padding, false)
+			if err != nil {
+				return nil, err
+			}
+			return bytesValue(out), nil
+		},
+		"cacheKeys":  func(prefix string) []string { return p.cacheKeys(prefix) },
+		"cacheClear": func() error { return p.clearCache() },
 		"hexEncode":  func(data goja.Value) string { return hex.EncodeToString(bytesOf(data)) },
 		"hexDecode": func(text string) (goja.Value, error) {
 			data, err := hex.DecodeString(strings.TrimSpace(text))
@@ -350,6 +391,38 @@ func (instance *jsInstance) decode(value goja.Value, target any) error {
 		return err
 	}
 	return json.Unmarshal([]byte(encoded.String()), target)
+}
+
+func (instance *jsInstance) optionalBytes(value goja.Value) []byte {
+	if value == nil || goja.IsNull(value) || goja.IsUndefined(value) {
+		return nil
+	}
+	return instance.bytesOf(value)
+}
+
+func (p *jsProvider) cacheKeys(prefix string) []string {
+	p.cacheMu.Lock()
+	defer p.cacheMu.Unlock()
+	now := time.Now()
+	keys := make([]string, 0, len(p.cache))
+	for key, entry := range p.cache {
+		if !entry.expires.IsZero() && !now.Before(entry.expires) {
+			continue
+		}
+		if prefix != "" && !strings.HasPrefix(key, prefix) {
+			continue
+		}
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func (p *jsProvider) clearCache() error {
+	p.cacheMu.Lock()
+	defer p.cacheMu.Unlock()
+	clear(p.cache)
+	return nil
 }
 
 func (p *jsProvider) cached(key string) (string, bool) {

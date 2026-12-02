@@ -98,6 +98,10 @@ func (engine *nativeEngine) prepareModule(ctx context.Context, file, address, in
 	if err := moduleConflict(module.manifest); err != nil {
 		return nativeModuleInfo{}, err
 	}
+	return engine.stageModulePackage(raw, module.manifest)
+}
+
+func (engine *nativeEngine) stageModulePackage(raw []byte, manifest ModuleManifest) (nativeModuleInfo, error) {
 	folder := filepath.Join(engine.cacheDirectory, modulePackageFolder)
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return nativeModuleInfo{}, err
@@ -112,12 +116,12 @@ func (engine *nativeEngine) prepareModule(ctx context.Context, file, address, in
 	}
 	token := make([]byte, 16)
 	_, _ = rand.Read(token)
-	info := moduleInfo(module.manifest)
+	info := moduleInfo(manifest)
 	info.Token = hex.EncodeToString(token)
 	if err := os.WriteFile(filepath.Join(folder, info.Token+".zip"), raw, 0o600); err != nil {
 		return nativeModuleInfo{}, err
 	}
-	if installed, err := readModule(filepath.Join(engine.downloader.moduleRoot(), module.manifest.ID)); err == nil {
+	if installed, err := readModule(filepath.Join(engine.downloader.moduleRoot(), manifest.ID)); err == nil {
 		info.Installed, info.Previous = true, installed.manifest.Version
 	}
 	return info, nil
@@ -153,6 +157,9 @@ func (engine *nativeEngine) installModule(token string) (map[string]any, error) 
 	if err := d.markBundledRemoved(id, false); err != nil {
 		return nil, err
 	}
+	if source := modulePackageSource(raw); len(source) > 0 {
+		engine.storeHgHubSource(id, string(source))
+	}
 	_ = os.Remove(staged)
 	d.replaceModuleLocked(module)
 	if !registeredProviderSource(id) {
@@ -174,6 +181,7 @@ func (engine *nativeEngine) uninstallModule(name string) (map[string]any, error)
 	if err := d.markBundledRemoved(name, true); err != nil {
 		return nil, err
 	}
+	engine.removeHgHubSource(name)
 	d.reloadModuleLocked(name)
 	return map[string]any{"sources": engine.sourceList()}, nil
 }
@@ -293,6 +301,25 @@ func modulePackageFiles(raw []byte) (manifest, code []byte, err error) {
 		return nil, nil, err
 	}
 	return manifest, code, nil
+}
+
+func modulePackageSource(raw []byte) []byte {
+	archive, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	if err != nil {
+		return nil
+	}
+	for _, file := range archive.File {
+		name := strings.TrimPrefix(strings.ReplaceAll(file.Name, `\`, "/"), "./")
+		if path.Base(name) != hgHubSourceEntry || strings.Count(name, "/") > 1 {
+			continue
+		}
+		body, err := readPackageFile(file, moduleEntryBytes)
+		if err != nil {
+			return nil
+		}
+		return body
+	}
+	return nil
 }
 
 func readPackageFile(file *zip.File, limit int) ([]byte, error) {

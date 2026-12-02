@@ -195,10 +195,29 @@ abstract class AppRepository {
     String indexed = '',
     bool bundled = false,
   }) async => throw AppFailure(tr('当前环境不支持安装模块'));
+  Future<SourceModule> convertHgHub(String source) async =>
+      throw AppFailure(tr('当前环境不支持插件导入'));
+  Future<ModuleHostPolicy> moduleHosts(String id) async =>
+      const ModuleHostPolicy();
+  Future<Map<String, dynamic>> moduleProbe({
+    required String source,
+    required String command,
+    int page = 1,
+    String category = '',
+    String query = '',
+    String item = '',
+    String episode = '',
+  }) async => const {};
+  Future<void> setModuleAllowDynamic(String id, bool allow) async {}
+  Future<ModuleHostPolicy> moduleHostsGlobal() async =>
+      const ModuleHostPolicy();
+  Future<void> setModuleAllowDynamicGlobal(bool allow) async {}
+  Future<void> clearModuleHosts(String id) async {}
   Future<String> installModule(String token) async =>
       throw AppFailure(tr('当前环境不支持安装模块'));
   Future<void> uninstallModule(String id) async =>
       throw AppFailure(tr('当前环境不支持卸载模块'));
+  Future<void> reloadModules(String id) async {}
   Future<bool> updateBundledModules() async => false;
   Map<String, int> missingSourceDownloads() => const {};
   Future<List<String>> suggestions(String source, String query) async =>
@@ -1049,11 +1068,94 @@ class NativeRepository extends AppRepository {
   }
 
   @override
+  Future<SourceModule> convertHgHub(String source) async {
+    _adminPermission();
+    return SourceModule.fromJson(
+      await _call({'action': 'convertHgHub', 'script': source}),
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>> moduleProbe({
+    required String source,
+    required String command,
+    int page = 1,
+    String category = '',
+    String query = '',
+    String item = '',
+    String episode = '',
+  }) async => await _call({
+    'action': 'moduleProbe',
+    'source': source,
+    'command': command,
+    'page': page,
+    'category': category,
+    'query': query,
+    'item': item,
+    'episode': episode,
+  });
+
+  @override
+  Future<ModuleHostPolicy> moduleHosts(String id) async {
+    _adminPermission();
+    return ModuleHostPolicy.fromJson(
+      await _call({'action': 'moduleHosts', 'source': id}),
+    );
+  }
+
+  @override
+  Future<ModuleHostPolicy> moduleHostsGlobal() async {
+    final result = await _call({'action': 'moduleHostsGlobal'});
+    return ModuleHostPolicy(
+      allowDynamic: result['allowDynamic'] as bool? ?? false,
+      hosts: [for (final host in result['hosts'] as List? ?? const []) '$host'],
+      site: result['site'] as String? ?? '',
+    );
+  }
+
+  @override
+  Future<void> setModuleAllowDynamicGlobal(bool allow) async {
+    _adminPermission();
+    await _call({
+      'action': 'moduleHostsGlobal',
+      'command': allow ? 'allow' : 'disallow',
+    });
+  }
+
+  @override
+  Future<void> setModuleAllowDynamic(String id, bool allow) async {
+    _adminPermission();
+    await _call({
+      'action': 'moduleHostsCommand',
+      'source': id,
+      'command': 'allow',
+      'allow': allow,
+    });
+  }
+
+  @override
+  Future<void> clearModuleHosts(String id) async {
+    _adminPermission();
+    await _call({
+      'action': 'moduleHostsCommand',
+      'source': id,
+      'command': 'clear',
+    });
+  }
+
+  @override
   Future<String> installModule(String token) async {
     _adminPermission();
     final result = await _call({'action': 'installModule', 'token': token});
     _installSources(result['sources']);
     return result['source'] as String;
+  }
+
+  @override
+  Future<void> reloadModules(String id) async {
+    _adminPermission();
+    final result = await _call({'action': 'reloadModules', 'source': id});
+    _installSources(result['sources']);
   }
 
   @override

@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +19,7 @@ import (
 )
 
 type TextRequest struct {
+	Source    string
 	URL       string
 	Referer   string
 	UserAgent string
@@ -33,6 +35,7 @@ type TextResponse struct {
 }
 
 type HTTPRequest struct {
+	Source  string
 	Label   string
 	Method  string
 	URL     string
@@ -146,7 +149,9 @@ func (d *Downloader) FetchText(ctx context.Context, request TextRequest) (TextRe
 	if len(request.Mirrors) > 0 {
 		ctx = context.WithValue(ctx, providerTextMirrorsKey{}, request.Mirrors)
 	}
+	started := time.Now()
 	body, err := d.fetchProviderRequest(ctx, request.URL, request.Referer, request.Body)
+	d.recordModuleRequest(ctx, request.Source, "TEXT", request.URL, 0, len(body), time.Since(started), err)
 	if err != nil {
 		return TextResponse{}, err
 	}
@@ -228,11 +233,14 @@ func (d *Downloader) Fetch(ctx context.Context, input HTTPRequest) (HTTPResponse
 			return nil
 		}
 	}
+	started := time.Now()
 	response, err := transport.Do(request)
 	if err != nil {
+		d.recordModuleRequest(ctx, input.Source, input.Method, input.URL, 0, 0, time.Since(started), err)
 		return HTTPResponse{}, fmt.Errorf("%s连接失败：%w", input.Label, PublicError(err))
 	}
 	defer response.Body.Close()
+	d.recordModuleRequest(ctx, input.Source, input.Method, input.URL, response.StatusCode, int(response.ContentLength), time.Since(started), nil)
 	data, readErr := io.ReadAll(io.LimitReader(response.Body, limit+1))
 	oversized := readErr != nil || int64(len(data)) > limit
 	blocked := catalogResponseBlockReason(response, data) != ""
@@ -256,6 +264,43 @@ func (d *Downloader) Fetch(ctx context.Context, input HTTPRequest) (HTTPResponse
 		return HTTPResponse{Oversized: true}, fmt.Errorf("%s返回的数据过大或读取失败", input.Label)
 	}
 	return result, nil
+}
+
+func providerRequestQuery(address string) string {
+	parsed, err := url.Parse(address)
+	if err != nil {
+		return ""
+	}
+	return Truncate(parsed.RawQuery, 256)
+}
+
+func (d *Downloader) recordModuleRequest(ctx context.Context, source, method, address string, status, bytes int, duration time.Duration, failure error) {
+	if d == nil || d.diagnostics == nil {
+		return
+	}
+	parsed, parseErr := url.Parse(address)
+	host := ""
+	path := address
+	if parseErr == nil {
+		host = parsed.Hostname()
+		if parsed.Path != "" {
+			path = parsed.Path
+		}
+	}
+	level, message := "info", method+" "+path
+	if failure != nil {
+		level, message = "error", message+"："+failure.Error()
+	} else if status > 0 {
+		message = fmt.Sprintf("%s → HTTP %d", message, status)
+		if status >= 400 {
+			level = "warning"
+		}
+	}
+	d.recordDiagnostic(diagnosticEvent{
+		Event: "module.request", Level: level, Source: source, Host: host, HTTPStatus: status,
+		Client: "module", Call: moduleCallFrom(ctx), Query: providerRequestQuery(address),
+		Bytes: bytes, DurationMS: duration.Milliseconds(), Message: strings.TrimSpace(message),
+	})
 }
 
 func (d *Downloader) statePath(name string) (string, error) {

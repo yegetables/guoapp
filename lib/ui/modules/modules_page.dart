@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -15,6 +16,8 @@ import '../../source_account.dart';
 import '../../source_modules.dart';
 import '../app_scope.dart';
 import '../settings/settings_rows.dart';
+import '../../hghub/hghub_import.dart';
+import 'hghub_import_dialog.dart';
 import 'lan_transfer_dialog.dart';
 import 'module_install.dart';
 import '../settings/source_account_view.dart';
@@ -74,6 +77,8 @@ class _ModulesPageState extends State<ModulesPage>
   ModuleStore? _index;
   String? _indexError;
   bool _busy = false;
+  bool _allowDynamic = false;
+  bool _allowDynamicBusy = false;
   var _revision = 0;
   final _groupsScope = FocusScopeNode(
     debugLabel: 'modules-groups',
@@ -98,6 +103,7 @@ class _ModulesPageState extends State<ModulesPage>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _refresh();
       _loadIndex();
+      _loadGlobalHosts();
     });
   }
 
@@ -178,7 +184,11 @@ class _ModulesPageState extends State<ModulesPage>
     if (!mounted) return;
     final accepted = await showDialog<bool>(
       context: context,
-      builder: (_) => _ModuleDialog(module: module, install: true),
+      builder: (_) => _ModuleDialog(
+        module: module,
+        install: true,
+        admin: _store.profile.admin,
+      ),
     );
     if (accepted != true) return;
     _show(await _applyInstall(module) ?? tr('{0} 已安装', [module.name]));
@@ -248,9 +258,45 @@ class _ModulesPageState extends State<ModulesPage>
       builder: (_) => const _AddressDialog(),
     );
     if (address == null || address.isEmpty) return;
+    if (HgHubImporter.looksLikePlugin(address)) {
+      await _installHgHub(initial: address);
+      return;
+    }
     await _run(
       () async => _install(await _repository.prepareModule(url: address)),
     );
+  }
+
+  Future<void> _installHgHub({String initial = ''}) async {
+    final plugins = await showHgHubImportDialog(context, initial: initial);
+    if (plugins == null || plugins.isEmpty || !mounted) return;
+    await _run(() async {
+      final failures = <String>[];
+      var imported = 0;
+      for (final plugin in plugins) {
+        final label = plugin.name.isEmpty ? plugin.url : plugin.name;
+        try {
+          final source = await HgHubImporter.source(plugin.url);
+          final module = await _repository.convertHgHub(source);
+          final warning = await applyModuleInstall(_repository, _store, module);
+          imported++;
+          if (warning != null) failures.add(warning);
+        } catch (failure) {
+          failures.add('$label：$failure');
+        }
+      }
+      if (failures.isEmpty) {
+        _show(tr('已导入 {0} 个 HGhub 插件', ['$imported']));
+      } else {
+        _show(
+          tr('已导入 {0} 个，失败 {1} 个：{2}', [
+            '$imported',
+            '${failures.length}',
+            failures.join('；'),
+          ]),
+        );
+      }
+    });
   }
 
   Future<void> _installLan() async {
@@ -272,9 +318,34 @@ class _ModulesPageState extends State<ModulesPage>
     });
   }
 
+  Future<void> _loadGlobalHosts() async {
+    try {
+      final policy = await _repository.moduleHostsGlobal();
+      if (mounted) setState(() => _allowDynamic = policy.allowDynamic);
+    } catch (_) {}
+  }
+
+  Future<void> _toggleGlobalHosts(bool value) async {
+    if (_allowDynamicBusy) return;
+    setState(() => _allowDynamicBusy = true);
+    try {
+      await _repository.setModuleAllowDynamicGlobal(value);
+      if (mounted) setState(() => _allowDynamic = value);
+    } catch (failure) {
+      _show('$failure');
+    } finally {
+      if (mounted) setState(() => _allowDynamicBusy = false);
+    }
+  }
+
   Future<void> _uninstall(SourceModule module) async {
     if (await _confirmUninstall(module)) await _remove(module);
   }
+
+  Future<void> _reload(SourceModule module) => _run(() async {
+    await _repository.reloadModules(module.id);
+    _show(tr('{0} 已重新加载', [module.name]));
+  });
 
   Future<bool> _confirmUninstall(SourceModule module) async {
     final accepted = await showDialog<bool>(
@@ -331,7 +402,11 @@ class _ModulesPageState extends State<ModulesPage>
 
   Future<void> _details(SourceModule module) => showDialog<void>(
     context: context,
-    builder: (_) => _ModuleDialog(module: module, install: false),
+    builder: (_) => _ModuleDialog(
+      module: module,
+      install: false,
+      admin: _store.profile.admin,
+    ),
   );
 
   Future<void> _menu(SourceModule module, ModuleIndexEntry? update) =>
@@ -353,6 +428,7 @@ class _ModulesPageState extends State<ModulesPage>
                       _installIndexed(update);
                     }
                   : null,
+              onReload: enabled ? () => _reload(module) : null,
               onUninstall: enabled
                   ? () async {
                       if (!await _confirmUninstall(module) || !menu.mounted) {
@@ -533,6 +609,26 @@ class _ModulesPageState extends State<ModulesPage>
             title: tr('输入下载地址'),
             enabled: enabled,
             onTap: enabled ? _installAddress : null,
+          ),
+        ],
+      ),
+      GroupCard(
+        children: [
+          SettingsTile(
+            title: tr('导入第三方插件'),
+            subtitle: tr('粘贴插件订阅清单或单个 .js 地址，转换成本地模块'),
+            enabled: enabled,
+            onTap: enabled ? _installHgHub : null,
+          ),
+        ],
+      ),
+      GroupCard(
+        children: [
+          SwitchListTile(
+            title: Text(tr('允许站源访问新域名')),
+            subtitle: Text(tr('插件请求清单外的域名时自动放行，不必逐模块设置')),
+            value: _allowDynamic,
+            onChanged: _allowDynamicBusy ? null : _toggleGlobalHosts,
           ),
         ],
       ),
@@ -1127,10 +1223,12 @@ class _ModuleDetails extends StatelessWidget {
   const _ModuleDetails({
     required this.module,
     required this.install,
+    required this.admin,
     this.notes = const [],
   });
   final SourceModule module;
   final bool install;
+  final bool admin;
   final List<Widget> notes;
 
   @override
@@ -1179,6 +1277,8 @@ class _ModuleDetails extends StatelessWidget {
             )
           else
             for (final (title, body, _) in facts) _ModuleFact(title, body),
+          if (!install && module.installed)
+            _ModuleHostsSection(module: module, admin: admin),
         ],
       ),
     );
@@ -1290,9 +1390,14 @@ class _FullTextDialogState extends State<_FullTextDialog> {
 }
 
 class _ModuleDialog extends StatelessWidget {
-  const _ModuleDialog({required this.module, required this.install});
+  const _ModuleDialog({
+    required this.module,
+    required this.install,
+    required this.admin,
+  });
   final SourceModule module;
   final bool install;
+  final bool admin;
 
   @override
   Widget build(BuildContext context) => AlertDialog(
@@ -1303,7 +1408,7 @@ class _ModuleDialog extends StatelessWidget {
           ? tr('更新 {0}？', [module.name])
           : tr('安装 {0}？', [module.name]),
     ),
-    content: _ModuleDetails(module: module, install: install),
+    content: _ModuleDetails(module: module, install: install, admin: admin),
     actions: [
       if (install) ...[
         FocusRing(
@@ -1342,6 +1447,7 @@ class _ModuleMenu extends StatelessWidget {
     required this.onToggle,
     required this.admin,
     required this.onUpdate,
+    required this.onReload,
     required this.onUninstall,
   });
   final SourceModule module;
@@ -1350,6 +1456,7 @@ class _ModuleMenu extends StatelessWidget {
   final ValueChanged<bool>? onToggle;
   final bool admin;
   final VoidCallback? onUpdate;
+  final VoidCallback? onReload;
   final VoidCallback? onUninstall;
 
   @override
@@ -1361,6 +1468,7 @@ class _ModuleMenu extends StatelessWidget {
       content: _ModuleDetails(
         module: module,
         install: false,
+        admin: admin,
         notes: [
           if (module.error.isNotEmpty)
             Text(module.error, style: TextStyle(color: colors.error)),
@@ -1409,6 +1517,117 @@ class _ModuleMenu extends StatelessWidget {
             label: Text(enabled ? tr('禁用') : tr('启用')),
           ),
         ),
+      ],
+    );
+  }
+}
+
+class _ModuleHostsSection extends StatefulWidget {
+  const _ModuleHostsSection({required this.module, required this.admin});
+
+  final SourceModule module;
+  final bool admin;
+
+  @override
+  State<_ModuleHostsSection> createState() => _ModuleHostsSectionState();
+}
+
+class _ModuleHostsSectionState extends State<_ModuleHostsSection> {
+  ModuleHostPolicy? _policy;
+  var _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    try {
+      final policy = await AppScope.of(
+        context,
+      ).repository.moduleHosts(widget.module.id);
+      if (mounted) setState(() => _policy = policy);
+    } catch (_) {
+      /* 读取失败时保持隐藏，不影响模块详情 */
+    }
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await action();
+      await _load();
+    } catch (failure) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$failure')));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final policy = _policy;
+    if (policy == null) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Divider(height: 24),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          value: policy.allowDynamic,
+          onChanged: widget.admin && !_busy
+              ? (value) => unawaited(
+                  _run(
+                    () => AppScope.of(
+                      context,
+                    ).repository.setModuleAllowDynamic(widget.module.id, value),
+                  ),
+                )
+              : null,
+          title: Text(tr('允许访问新域名'), style: theme.textTheme.titleSmall),
+          subtitle: Text(
+            tr('插件发现的镜像线路会记录在下方，可随时关闭或清除'),
+            style: theme.textTheme.bodySmall,
+          ),
+        ),
+        if (policy.site.isNotEmpty)
+          Text(tr('当前线路：{0}', [policy.site]), style: theme.textTheme.bodySmall),
+        if (policy.hosts.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final host in policy.hosts)
+                  Chip(label: Text(host, style: const TextStyle(fontSize: 11))),
+              ],
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: _busy
+                  ? null
+                  : () => unawaited(
+                      _run(
+                        () => AppScope.of(
+                          context,
+                        ).repository.clearModuleHosts(widget.module.id),
+                      ),
+                    ),
+              child: Text(tr('清除已授权域名')),
+            ),
+          ),
+        ],
       ],
     );
   }

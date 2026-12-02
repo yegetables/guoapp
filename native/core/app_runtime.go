@@ -33,6 +33,9 @@ type Downloader struct {
 	reservations      map[uint64]func()
 	providerMu        sync.Mutex
 	providerHosts     map[string]string
+	hostPolicies      map[string]moduleHostPolicy
+	staticHosts       map[string][]string
+	hostsLoaded       bool
 	providersMu       sync.Mutex
 	providers         map[string]Provider
 	providerRevisions map[string]uint64
@@ -105,6 +108,10 @@ type nativeInput struct {
 	File            string                  `json:"file"`
 	URL             string                  `json:"url"`
 	Token           string                  `json:"token"`
+	Script          string                  `json:"script"`
+	Allow           bool                    `json:"allow"`
+	Item            string                  `json:"item"`
+	Episode         string                  `json:"episode"`
 }
 
 type nativeCatalogResult struct {
@@ -290,6 +297,7 @@ func newNativeEngine(directory, cache, downloads string) (*nativeEngine, error) 
 	engine.loadResourceSettings()
 	d.loadRankingCache()
 	engine.loadCatalogCache()
+	engine.upgradeHgHubModules()
 	engine.covers = newNativeCoverCache(cache, d)
 	engine.downloads = newNativeDownloads(engine)
 	return engine, nil
@@ -408,10 +416,38 @@ func nativeDispatch(input nativeInput) (any, error) {
 		return engine.moduleStore(ctx)
 	case "prepareModule":
 		return engine.prepareModule(ctx, input.File, input.URL, input.Source, input.Bundled)
+	case "convertHgHub":
+		return engine.convertHgHub(input.Script)
+	case "moduleProbe":
+		return engine.moduleProbe(input)
+	case "moduleHosts":
+		return engine.downloader.ModuleHosts(input.Source), nil
+	case "moduleHostsGlobal":
+		if input.Command == "allow" {
+			if err := engine.downloader.SetModuleAllowDynamicGlobal(true); err != nil {
+				return nil, err
+			}
+		} else if input.Command == "disallow" {
+			if err := engine.downloader.SetModuleAllowDynamicGlobal(false); err != nil {
+				return nil, err
+			}
+		}
+		return engine.downloader.ModuleHostsGlobal(), nil
+	case "moduleHostsCommand":
+		switch input.Command {
+		case "allow":
+			return true, engine.downloader.SetModuleAllowDynamic(input.Source, input.Allow)
+		case "clear":
+			return true, engine.downloader.ClearModuleHosts(input.Source)
+		default:
+			return nil, errors.New("不支持的动态域名操作")
+		}
 	case "installModule":
 		return engine.installModule(input.Token)
 	case "uninstallModule":
 		return engine.uninstallModule(input.Source)
+	case "reloadModules":
+		return engine.reloadModules(input.Source)
 	case "updateBundledModules":
 		return engine.updateBundledModules(ctx)
 	case "sourceDevices":
