@@ -8,7 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -130,24 +130,100 @@ func (d *Downloader) markBundledRemoved(id string, removed bool) error {
 	return os.WriteFile(filepath.Join(d.moduleRoot(), bundledRemovedFile), raw, 0o600)
 }
 
-func newerModuleVersion(candidate, current string) bool {
-	parse := func(version string) []int {
-		parts := strings.Split(version, ".")
-		if len(parts) != 3 {
-			return nil
-		}
-		numbers := make([]int, 3)
-		for index, part := range parts {
-			number, err := strconv.Atoi(part)
-			if err != nil || number < 0 {
-				return nil
-			}
-			numbers[index] = number
-		}
-		return numbers
+var moduleVersionPattern = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$`)
+
+type moduleVersion struct {
+	core   [3]int
+	pre    []string
+	hasPre bool
+}
+
+func parseModuleVersion(version string) (moduleVersion, bool) {
+	match := moduleVersionPattern.FindStringSubmatch(strings.TrimSpace(version))
+	if match == nil {
+		return moduleVersion{}, false
 	}
-	next, installed := parse(candidate), parse(current)
-	return next != nil && installed != nil && slices.Compare(next, installed) > 0
+	parsed := moduleVersion{}
+	for index := 0; index < 3; index++ {
+		number, err := strconv.Atoi(match[index+1])
+		if err != nil || number < 0 {
+			return moduleVersion{}, false
+		}
+		parsed.core[index] = number
+	}
+	if match[4] != "" {
+		parsed.pre = strings.Split(match[4], ".")
+		parsed.hasPre = true
+	}
+	return parsed, true
+}
+
+func compareModuleVersions(left, right moduleVersion) int {
+	for index := 0; index < 3; index++ {
+		if left.core[index] == right.core[index] {
+			continue
+		}
+		if left.core[index] < right.core[index] {
+			return -1
+		}
+		return 1
+	}
+	if !left.hasPre && !right.hasPre {
+		return 0
+	}
+	if !left.hasPre {
+		return 1
+	}
+	if !right.hasPre {
+		return -1
+	}
+	limit := len(left.pre)
+	if len(right.pre) < limit {
+		limit = len(right.pre)
+	}
+	for index := 0; index < limit; index++ {
+		leftNumber, leftErr := strconv.Atoi(left.pre[index])
+		rightNumber, rightErr := strconv.Atoi(right.pre[index])
+		switch {
+		case leftErr == nil && rightErr == nil:
+			if leftNumber != rightNumber {
+				if leftNumber < rightNumber {
+					return -1
+				}
+				return 1
+			}
+		case leftErr == nil:
+			return -1
+		case rightErr == nil:
+			return 1
+		default:
+			if left.pre[index] != right.pre[index] {
+				if left.pre[index] < right.pre[index] {
+					return -1
+				}
+				return 1
+			}
+		}
+	}
+	if len(left.pre) < len(right.pre) {
+		return -1
+	}
+	if len(left.pre) > len(right.pre) {
+		return 1
+	}
+	return 0
+}
+
+func newerModuleVersion(candidate, current string) bool {
+	next, ok := parseModuleVersion(candidate)
+	if !ok {
+		return false
+	}
+	installed, ok := parseModuleVersion(current)
+	if !ok {
+		return strings.TrimSpace(candidate) != strings.TrimSpace(current)
+	}
+	return compareModuleVersions(next, installed) > 0
 }
 
 func bundledIndexEntries() []moduleIndexEntry {

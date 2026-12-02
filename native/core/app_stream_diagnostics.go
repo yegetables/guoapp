@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -38,6 +39,14 @@ func nativeStreamTarget(address string) (string, string) {
 		}
 	}
 	return parsed.Hostname(), Truncate(strings.Join(parts, "/"), 512)
+}
+
+func nativeStreamCertificateError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var invalid x509.CertificateInvalidError
+	return errors.As(err, &invalid)
 }
 
 func nativeStreamError(err error) string {
@@ -85,7 +94,11 @@ func (stream *nativeStreamServer) nativeLogError(info nativeStreamDiagnostic, ev
 	if errors.Is(err, context.Canceled) {
 		return
 	}
-	stream.nativeLog(info, event, address, "error="+nativeStreamError(err), 0, contentType)
+	detail := "error=" + nativeStreamError(err)
+	if message := strings.TrimSpace(err.Error()); message != "" {
+		detail += " " + Truncate(redactErrorString(message), 300)
+	}
+	stream.nativeLog(info, event, address, detail, 0, contentType)
 }
 
 func nativePlaylistKind(body string) string {

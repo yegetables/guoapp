@@ -28,6 +28,7 @@ type Downloader struct {
 	rankings          rankingCache
 	cfg               Config
 	client            *http.Client
+	relaxedClient     *http.Client
 	reserveMu         sync.Mutex
 	reserveNext       uint64
 	reservations      map[uint64]func()
@@ -293,6 +294,10 @@ func newNativeEngine(directory, cache, downloads string) (*nativeEngine, error) 
 	if filepath.IsAbs(downloads) {
 		engine.defaultDownloads = filepath.Clean(downloads)
 	}
+	relaxedTransport := transport.Clone()
+	relaxedTransport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true}
+	relaxedCDN := newCDNTransport(relaxedTransport, newDNSResolver(relaxedTransport))
+	d.relaxedClient = &http.Client{Transport: newHuangguoBrowserTransport(relaxedCDN, d), Timeout: 45 * time.Second}
 	d.loadModules()
 	engine.loadResourceSettings()
 	d.loadRankingCache()

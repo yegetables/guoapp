@@ -108,6 +108,12 @@ func (stream *nativeStreamServer) nativeRequest(request *http.Request) (*http.Re
 	client.Timeout = 0
 	info, _ := request.Context().Value(nativeStreamDiagnosticKey{}).(nativeStreamDiagnostic)
 	response, err := stream.downloader.doMediaRequestWithClient(request, &client)
+	if err != nil && nativeStreamCertificateError(err) && stream.downloader.relaxedClient != nil {
+		relaxed := *stream.downloader.relaxedClient
+		relaxed.Timeout = 0
+		stream.nativeLog(info, "tls_relaxed", request.URL.String(), "上游证书校验失败，已按媒体流放行："+Truncate(redactErrorString(err.Error()), 200), 0, "")
+		response, err = stream.downloader.doMediaRequestWithClient(request, &relaxed)
+	}
 	if err != nil {
 		stream.nativeLogError(info, "upstream_error", request.URL.String(), err, "")
 		return response, err
@@ -487,7 +493,10 @@ func (stream *nativeStreamServer) nativeServe(writer http.ResponseWriter, reques
 		}
 		text := strings.TrimSpace(strings.TrimPrefix(string(body), "\ufeff"))
 		if !strings.HasPrefix(text, "#EXTM3U") {
-			stream.nativeLog(info, "playlist_invalid", finalURL.String(), "", 0, contentType)
+			detail := fmt.Sprintf("status=%d type=%s bytes=%d body=%s",
+				response.StatusCode, contentType, len(body),
+				Truncate(redactErrorString(strings.TrimSpace(text)), 160))
+			stream.nativeLog(info, "playlist_invalid", finalURL.String(), detail, 0, contentType)
 			http.Error(writer, "播放列表无效", http.StatusBadGateway)
 			return
 		}

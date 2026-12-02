@@ -9,7 +9,14 @@ void main() {
     expect(isNewerModuleVersion('1.0.0', '1.0.0'), isFalse);
     expect(isNewerModuleVersion('1.0.0', '1.0.1'), isFalse);
     expect(isNewerModuleVersion('1.0.0', 'dev'), isTrue);
+    expect(isNewerModuleVersion('dev', 'dev'), isFalse);
     expect(isNewerModuleVersion('1.0.0', ''), isTrue);
     expect(isNewerModuleVersion('latest', '1.0.0'), isFalse);
+    expect(isNewerModuleVersion('1.0.2', '1.0.2-beta'), isTrue);
+    expect(isNewerModuleVersion('1.0.2-beta', '1.0.1'), isTrue);
+    expect(isNewerModuleVersion('1.0.1', '1.0.2-beta'), isFalse);
+    expect(isNewerModuleVersion('1.0.2-beta', '1.0.2-beta'), isFalse);
+    expect(isNewerModuleVersion('1.0.2-beta.2', '1.0.2-beta'), isTrue);
+    expect(isNewerModuleVersion('1.0.2-beta', '1.0.2-beta.2'), isFalse);
   });
 }
