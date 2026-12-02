@@ -308,7 +308,9 @@ class NativeRepository extends AppRepository {
   final _activeReads = <String, int>{};
 
   void _adminPermission() {
-    if (access != null && (access!.locked || !access!.profile.admin)) {
+    final store = access;
+    if (store != null &&
+        ((store.locked && !store.trusted) || !store.profile.admin)) {
       throw AppFailure(tr('仅管理员可修改本机资源设置'));
     }
   }
@@ -562,11 +564,14 @@ class NativeRepository extends AppRepository {
     if (!SourceSite.isAvailable(source)) {
       throw AppFailure(tr('当前版本不包含此站源'));
     }
-    if (access == null) return;
-    if (access!.locked ||
-        !access!.allowsSource(source) ||
-        download && !access!.canDownload ||
-        browse && !access!.canBrowse) {
+    final store = access;
+    if (store == null) return;
+    final trusted = store.trusted;
+    if ((!trusted && store.locked) ||
+        !store.profile.allows(source) ||
+        !store.sourceEnabled(source) ||
+        (!trusted && download && !store.canDownload) ||
+        (!trusted && browse && !store.canBrowse)) {
       throw AppFailure(tr('当前用户没有此操作权限'));
     }
   }
@@ -861,7 +866,7 @@ class NativeRepository extends AppRepository {
                 'disconnect',
               }.contains(input['command']);
       final epoch = access?.profileEpoch;
-      if (!unrestricted && access?.locked == true) {
+      if (!unrestricted && access?.locked == true && access?.trusted != true) {
         throw AppFailure(tr('请先解锁当前用户'));
       }
       if ({

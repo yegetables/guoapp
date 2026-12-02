@@ -23,6 +23,7 @@ class AppScope extends InheritedWidget {
     this.formFactor,
     this.systemColorAvailable = false,
     this.version = '',
+    this.onLock,
     required super.child,
   });
   final AppRepository repository;
@@ -30,6 +31,7 @@ class AppScope extends InheritedWidget {
   final FormFactor? formFactor;
   final bool systemColorAvailable;
   final String version;
+  final VoidCallback? onLock;
 
   bool get television => formFactor == FormFactor.television;
 
@@ -51,5 +53,6 @@ class AppScope extends InheritedWidget {
       webDavSync != oldWidget.webDavSync ||
       formFactor != oldWidget.formFactor ||
       systemColorAvailable != oldWidget.systemColorAvailable ||
-      version != oldWidget.version;
+      version != oldWidget.version ||
+      onLock != oldWidget.onLock;
 }

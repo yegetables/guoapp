@@ -4,6 +4,7 @@ import '../../app_language.dart';
 import '../../local_profiles.dart';
 import '../../local_store.dart';
 import '../../models.dart';
+import '../app_scope.dart';
 import '../settings/settings_rows.dart';
 import '../settings/settings_sections.dart';
 import '../theme/motion.dart';
@@ -106,26 +107,17 @@ class UsersView extends StatelessWidget {
                 ),
             ],
           ),
-          SettingsCard(
-            children: [
-              SwitchTile(
-                title: tr('启动时需要登录'),
-                subtitle: admin ? tr('每次打开应用先选择用户并输入密码') : adminOnly,
-                value: store.forceLogin,
-                onChanged: admin
-                    ? (value) =>
-                          saveSetting(context, () => store.setForceLogin(value))
-                    : null,
-              ),
-              if (store.profile.protected)
+          if (store.profile.protected)
+            SettingsCard(
+              children: [
                 SettingsTile(
-                  title: tr('锁定当前用户'),
-                  subtitle: tr('回到登录页，再次使用需要输入密码'),
+                  title: tr('立即锁定'),
+                  subtitle: tr('回到课程首页，再次进入需要验证'),
                   trailing: const Icon(Icons.lock_outline_rounded),
-                  onTap: store.lock,
+                  onTap: AppScope.of(context).onLock,
                 ),
-            ],
-          ),
+              ],
+            ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(
