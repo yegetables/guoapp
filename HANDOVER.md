@@ -1,8 +1,8 @@
 # guoapp 交接记录（青禾学堂外壳版）
 
-> 最后更新：2026-12-01
-> 代码状态：`main`（上游基线 `fce6ac0`，即上游 `2.0.7+119`），fork 提交 `8697192`（基础功能）与 `0a99aa5`（HGHub 运行时）
-> 版本：`2.0.8-beta+147`
+> 最后更新：2026-12-03
+> 代码状态：`main`（上游基线 `674ebe7`），fork 提交：青禾学堂外壳、HGHub 运行时、MCP、杂项与版本
+> 版本：`2.0.7+120`
 > 工具链：Flutter 3.47.9 / Dart 3.13.7 / Gradle 9.3.1 / AGP 9.1.0 / JDK 17（Gradle daemon 使用 JBR 25）
 > 参考项目（**只读，不在本机保留**）：[qinghe-xuetang](https://github.com/yegetables/qinghe-xuetang)
 
@@ -53,7 +53,7 @@
 ### 2.1 Git 状态
 
 - 分支：`main`
-- 上游基线：`fce6ac0`（Xanerix/guoapp，`2.0.7+119`），fork 基线提交 `8697192`，HGHub 运行时 `0a99aa5`
+- 上游基线：`674ebe7`（Xanerix/guoapp，`2.0.7+119` 之后的 7 个提交），fork 提交依次为青禾学堂外壳、HGHub 运行时、MCP、杂项与版本
 - 本 fork 的核心改动已提交并推送到 `origin`：`git@github.com:yegetables/guoapp.git`
 - `android/key.properties` 是 gitignored，不会出现在 `git status`，通过硬链接指向 secrets
 - 如果 `git status` 里出现未提交改动，先问用户是不是正在改，不要直接 revert
@@ -91,7 +91,7 @@
 ### 2.2 已构建产物
 
 ```
-~/Work/guoapp/dist/android/guoapp-2.0.8-beta+147-arm64-v8a.apk
+~/Work/guoapp/dist/android/guoapp-2.0.7+120-arm64-v8a.apk
 ```
 
 - 包名 `com.pornshop.player`
@@ -485,7 +485,7 @@ flutter test --dart-define=DISABLE_REMOTE_IMAGES=true
 ### 8.2 APK 静态验证
 
 ```bash
-APK=dist/android/guoapp-2.0.8-beta+147-arm64-v8a.apk
+APK=dist/android/guoapp-2.0.7+120-arm64-v8a.apk
 /opt/android-sdk/build-tools/36.0.0/aapt2 dump badging "$APK" | grep -E "^package|application-label:|targetSdk|native-code"
 /opt/android-sdk/build-tools/36.0.0/apksigner verify --print-certs "$APK" | grep -E "DN|SHA-256"
 ```
@@ -520,7 +520,7 @@ APK=dist/android/guoapp-2.0.8-beta+147-arm64-v8a.apk
 ```bash
 export PATH=/opt/android-sdk/platform-tools:$PATH
 adb devices -l
-adb -s <serial> install -r dist/android/guoapp-2.0.8-beta+147-arm64-v8a.apk
+adb -s <serial> install -r dist/android/guoapp-2.0.7+120-arm64-v8a.apk
 adb -s <serial> uninstall com.pornshop.player
 ```
 
@@ -669,7 +669,7 @@ BUNDLED_MODULES=bundled-modules/hongguo python3 scripts/build_android.py --abi a
 
 # 安装 / 卸载
 adb devices -l
-adb -s <serial> install -r dist/android/guoapp-2.0.8-beta+147-arm64-v8a.apk
+adb -s <serial> install -r dist/android/guoapp-2.0.7+120-arm64-v8a.apk
 adb -s <serial> uninstall com.pornshop.player
 
 # 无线调试
@@ -686,8 +686,8 @@ cd ~/Work/guoapp/android && ./gradlew --stop
 pkill -f KotlinCompileDaemon || true
 
 # APK 校验
-/opt/android-sdk/build-tools/36.0.0/aapt2 dump badging dist/android/guoapp-2.0.8-beta+147-arm64-v8a.apk | head -3
-/opt/android-sdk/build-tools/36.0.0/apksigner verify --print-certs dist/android/guoapp-2.0.8-beta+147-arm64-v8a.apk | grep SHA-256
+/opt/android-sdk/build-tools/36.0.0/aapt2 dump badging dist/android/guoapp-2.0.7+120-arm64-v8a.apk | head -3
+/opt/android-sdk/build-tools/36.0.0/apksigner verify --print-certs dist/android/guoapp-2.0.7+120-arm64-v8a.apk | grep SHA-256
 
 # 密钥链接检查
 stat -c '%i %h %n' ~/.agents/secrets/qinghe-signing/qinghe-release.jks ~/.android/keys/qinghe-release.jks
