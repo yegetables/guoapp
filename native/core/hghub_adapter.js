@@ -9,6 +9,9 @@ function __guoappHgHub(host, meta, factory) {
   const state = {
     instance: null,
     endpoint: null,
+    endpointList: [],
+    endpointIndex: 0,
+    endpointCache: null,
     cursors: {},
     categories: null,
     emptyFallback: '',
@@ -95,12 +98,20 @@ function __guoappHgHub(host, meta, factory) {
     return base.replace(/\/+$/, '');
   }
 
+  function currentOrigin() {
+    const current = state.endpoint;
+    if (current && typeof current.url === 'string' && current.url) {
+      return current.url.replace(/\/+$/, '');
+    }
+    return origin();
+  }
+
   function absoluteUrl(address) {
     const value = String(address == null ? '' : address);
     if (!value) return '';
     if (/^https?:\/\//i.test(value)) return value;
     if (value.startsWith('//')) return 'https:' + value;
-    const base = origin();
+    const base = currentOrigin();
     if (!base) return value;
     return value.startsWith('/') ? base + value : base + '/' + value;
   }
@@ -110,33 +121,180 @@ function __guoappHgHub(host, meta, factory) {
     return match ? match[1] : '';
   }
 
+  const ENDPOINT_CACHE_KEY = 'endpoints:v2';
+  const ENDPOINT_TTL_SEC = 600;
+  const ENDPOINT_PROBE_TIMEOUT_MS = 2500;
+  const ENDPOINT_PROBE_LIMIT = 8;
+
+  function endpointObject(entry) {
+    if (!entry) return null;
+    if (typeof entry === 'string') {
+      const url = entry.trim().replace(/\/+$/, '');
+      if (!url || !/^https?:\/\//i.test(url) || !validHost(hostOf(url))) return null;
+      return { id: url, label: hostOf(url), url: url };
+    }
+    if (typeof entry.url !== 'string' || !entry.url.trim()) return null;
+    const url = entry.url.trim().replace(/\/+$/, '');
+    if (!/^https?:\/\//i.test(url) || !validHost(hostOf(url))) return null;
+    return {
+      id: String(entry.id || url),
+      label: String(entry.label || hostOf(url)),
+      url: url,
+    };
+  }
+
+  function dedupeEndpoints(list) {
+    const seen = new Set();
+    const out = [];
+    (list || []).forEach(function (entry) {
+      if (!entry || seen.has(entry.url)) return;
+      seen.add(entry.url);
+      out.push(entry);
+    });
+    return out;
+  }
+
+  function normalizeEndpointList(list) {
+    if (!Array.isArray(list)) return [];
+    return dedupeEndpoints(list.map(endpointObject).filter(function (entry) { return entry !== null; }));
+  }
+
+  function originOfAddress(address) {
+    const match = /^(https?):\/\/([^\/?#]+)/i.exec(String(address || ''));
+    return match ? match[1].toLowerCase() + '://' + match[2].toLowerCase() : '';
+  }
+
+  function validDnsLabel(value) {
+    return value.length >= 1 && value.length <= 63 && /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/i.test(value);
+  }
+
+  function validHost(value) {
+    const host = String(value || '').trim().toLowerCase().replace(/\.$/, '');
+    if (!host || host.length > 253 || host.indexOf(':') >= 0 || host.indexOf('[') >= 0) return false;
+    if (/^(\d{1,3}\.){3}\d{1,3}$/.test(host)) return false;
+    if (!host.includes('.')) return false;
+    const labels = host.split('.');
+    for (let index = 0; index < labels.length; index++) {
+      if (!validDnsLabel(labels[index])) return false;
+    }
+    const blocked = ['localhost', 'local', 'internal', 'home.arpa', 'lan', 'invalid', 'test'];
+    for (let index = 0; index < blocked.length; index++) {
+      const suffix = blocked[index];
+      if (host === suffix || host.endsWith('.' + suffix)) return false;
+    }
+    return true;
+  }
+
+  function probeEndpoint(entry, ctx, probe) {
+    try {
+      const path = probe && typeof probe.path === 'string' && probe.path ? probe.path : '/';
+      const base = String(entry.url).replace(/\/+$/, '');
+      const url = path === '/' ? base + '/' : base + (path.startsWith('/') ? path : '/' + path);
+      const response = httpFetch({
+        url: url,
+        query: probe && probe.query && typeof probe.query === 'object' ? probe.query : undefined,
+        headers: { Accept: 'text/html,application/xhtml+xml,application/json,*/*;q=0.8' },
+        timeoutMs: ENDPOINT_PROBE_TIMEOUT_MS,
+        maxBytes: 4096,
+        responseType: 'text',
+        endpointRotate: false,
+      }, 0);
+      return !!(response && response.status >= 200 && response.status < 400);
+    } catch (error) {
+      return false;
+    }
+  }
+
+  async function pluginEndpointList() {
+    const caps = plugin();
+    const endpoints = caps && caps.endpoints;
+    if (!endpoints) return [];
+    if (typeof endpoints.list === 'function') {
+      return normalizeEndpointList(await endpoints.list({}, context));
+    }
+    if (typeof endpoints.candidates !== 'function') return [];
+    const cached = state.endpointCache || (await hg.storage.get(ENDPOINT_CACHE_KEY));
+    if (cached && Array.isArray(cached.list) && cached.expiresAt > Date.now() && cached.list.length) {
+      state.endpointCache = cached;
+      return normalizeEndpointList(cached.list);
+    }
+    const raw = await endpoints.candidates({}, context);
+    const fixed = normalizeEndpointList(raw && raw.fixed);
+    const hosts = normalizeEndpointList(raw && raw.hosts);
+    const probe = raw && raw.probe && typeof raw.probe === 'object' ? raw.probe : null;
+    const seen = new Set();
+    const candidates = [];
+    fixed.concat(hosts).forEach(function (entry) {
+      if (seen.has(entry.url)) return;
+      seen.add(entry.url);
+      candidates.push(entry);
+    });
+    const fixedUrls = new Set(fixed.map(function (entry) { return entry.url; }));
+    const hostOnly = candidates.filter(function (entry) { return !fixedUrls.has(entry.url); });
+    const available = [];
+    const probes = hostOnly.slice(0, ENDPOINT_PROBE_LIMIT);
+    for (let index = 0; index < probes.length; index++) {
+      if (probeEndpoint(probes[index], context, probe)) available.push(probes[index]);
+    }
+    const availableUrls = new Set(available.map(function (entry) { return entry.url; }));
+    const ordered = dedupeEndpoints(
+      available.concat(
+        fixed,
+        hostOnly.filter(function (entry) { return !availableUrls.has(entry.url); }),
+      ),
+    );
+    state.endpointCache = { list: ordered, expiresAt: Date.now() + ENDPOINT_TTL_SEC * 1000 };
+    await hg.storage.set(ENDPOINT_CACHE_KEY, state.endpointCache, { ttlSec: ENDPOINT_TTL_SEC });
+    return ordered;
+  }
+
+  function selectEndpoint(index, label) {
+    const list = state.endpointList || [];
+    if (!list.length) return false;
+    const entry = list[Math.max(0, Math.min(index, list.length - 1))];
+    if (!entry) return false;
+    state.endpointIndex = index;
+    state.endpoint = entry;
+    try {
+      host.requestHost(hostOf(entry.url));
+    } catch (error) {
+      /* 记录失败不影响本次使用 */
+    }
+    log(label + hostOf(entry.url));
+    try {
+      host.rememberSite(entry.url);
+    } catch (error) {
+      /* 记录失败不影响本次使用 */
+    }
+    return true;
+  }
+
+  function rotateEndpoint() {
+    const list = state.endpointList || [];
+    if (list.length <= 1) return false;
+    const next = (Number(state.endpointIndex) + 1) % list.length;
+    if (next === state.endpointIndex) return false;
+    return selectEndpoint(next, 'endpoint switch ');
+  }
+
+  function switchEndpointUrl(address, fromOrigin, toOrigin) {
+    const value = String(address || '');
+    if (!fromOrigin || !toOrigin || fromOrigin === toOrigin) return value;
+    if (value.indexOf(fromOrigin) !== 0) return value;
+    return toOrigin + value.slice(fromOrigin.length);
+  }
+
   async function ensureEndpoint() {
     if (state.endpoint !== null) return;
-    const caps = plugin();
-    if (caps && caps.endpoints && typeof caps.endpoints.list === 'function') {
-      try {
-        const list = await caps.endpoints.list({}, context);
-        if (Array.isArray(list) && list.length) {
-          const entry = list[0];
-          if (entry && typeof entry.url === 'string' && entry.url) {
-            try {
-              host.requestHost(hostOf(entry.url));
-            } catch (error) {
-              /* 记录失败不影响本次使用 */
-            }
-            log('endpoint ' + hostOf(entry.url));
-            state.endpoint = entry;
-            try {
-              host.rememberSite(entry.url);
-            } catch (error) {
-              /* 记录失败不影响本次使用 */
-            }
-            return;
-          }
-        }
-      } catch (error) {
-        /* 拿不到线路时继续用记录线路或插件兜底地址 */
+    try {
+      const list = await pluginEndpointList();
+      if (list.length) {
+        state.endpointList = list;
+        selectEndpoint(0, 'endpoint ');
+        return;
       }
+    } catch (error) {
+      /* 拿不到线路时继续用记录线路或插件兜底地址 */
     }
     const site = preferredSite();
     if (site) {
@@ -634,6 +792,15 @@ function __guoappHgHub(host, meta, factory) {
     return headers;
   }
 
+  function rotateRequestUrl(address) {
+    const list = state.endpointList || [];
+    if (list.length <= 1) return '';
+    const from = currentOrigin();
+    if (!from || String(address).indexOf(from) !== 0) return '';
+    if (!rotateEndpoint()) return '';
+    return switchEndpointUrl(address, from, currentOrigin());
+  }
+
   function httpFetch(request, attempt) {
     const options = request || {};
     let url = String(options.url || '');
@@ -643,35 +810,53 @@ function __guoappHgHub(host, meta, factory) {
     const hasBody = options.body !== undefined && options.body !== null;
     const encoded = requestBody(options.body);
     const headers = headerMap(options.headers);
+    const method = String(options.method || (hasBody ? 'POST' : 'GET'));
     if (encoded.type && !headerValue(headers, 'Content-Type')) {
       headers['Content-Type'] = encoded.type;
     }
+    const base = currentOrigin();
+    if (base && !headerValue(headers, 'Referer')) headers['Referer'] = base + '/';
+    if (base && method === 'POST' && !headerValue(headers, 'Origin')) headers['Origin'] = base;
     const targetHost = hostOf(url);
-    let allowed = true;
     try {
-      allowed = host.requestHost(targetHost);
+      host.requestHost(targetHost);
     } catch (error) {
-      allowed = true;
-    }
-    if (!allowed) {
-      throw new Error(
-        '模块清单未声明访问 ' + targetHost + '，可在模块详情开启「允许访问新域名」',
-      );
+      /* 记录失败不影响本次请求 */
     }
     const limit = Number(options.maxBytes) > 0 ? Number(options.maxBytes) : Number(options.limit);
-    const response = host.fetch({
-      url: url,
-      method: String(options.method || (hasBody ? 'POST' : 'GET')),
-      headers: headers,
-      body: encoded.body,
-      timeoutMs: Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 15000,
-      limit: limit > 0 ? limit : 4 * 1024 * 1024,
-      anyStatus: true,
-      followRedirects: options.redirect !== 'manual',
-      credentials: options.credentials === 'omit' ? 'omit' : 'include',
-    });
+    let response = null;
+    let failure = null;
+    try {
+      response = host.fetch({
+        url: url,
+        method: method,
+        headers: headers,
+        body: encoded.body,
+        timeoutMs: Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 15000,
+        limit: limit > 0 ? limit : 4 * 1024 * 1024,
+        anyStatus: true,
+        followRedirects: options.redirect !== 'manual',
+        credentials: options.credentials === 'omit' ? 'omit' : 'include',
+      });
+    } catch (error) {
+      failure = error;
+    }
+    if (Number(attempt) < 1 && options.endpointRotate !== false &&
+        (failure || (response && response.status >= 500))) {
+      const nextUrl = rotateRequestUrl(url);
+      if (nextUrl) {
+        const retry = {};
+        Object.keys(options).forEach(function (key) {
+          if (key !== 'url' && key !== 'query') retry[key] = options[key];
+        });
+        retry.url = nextUrl;
+        retry.endpointRotate = false;
+        return httpFetch(retry, 1);
+      }
+    }
+    if (failure) throw failure;
     log(
-      String(options.method || (hasBody ? 'POST' : 'GET')) +
+      method +
         ' ' +
         pathOf(url) +
         ' -> ' +
@@ -718,11 +903,99 @@ function __guoappHgHub(host, meta, factory) {
   PluginError.prototype = Object.create(Error.prototype);
   PluginError.prototype.constructor = PluginError;
 
+  function collapseTextValue(value) {
+    return String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
+  }
+
+  function stripQuery(address, names) {
+    const value = String(address == null ? '' : address);
+    if (!value) return '';
+    try {
+      const parsed = new URL(value);
+      const lower = (names || []).map(function (name) {
+        return String(name).toLowerCase();
+      });
+      const keys = [];
+      parsed.searchParams.forEach(function (_, key) {
+        keys.push(key);
+      });
+      keys.forEach(function (key) {
+        if (lower.indexOf(String(key).toLowerCase()) >= 0) parsed.searchParams.delete(key);
+      });
+      return parsed.toString();
+    } catch (error) {
+      return value;
+    }
+  }
+
+  const COVER_QUERY_KEYS = [
+    'auth_key', 'authkey', 'expires', 'expire', 'signature', 'sign', 'x-signature', 'x-expires',
+  ];
+
+  const urlTools = {
+    origin: currentOrigin,
+    originOf: originOfAddress,
+    absolute: absoluteUrl,
+    join: function (base, path) {
+      const left = String(base || '').replace(/\/+$/, '');
+      const right = String(path == null ? '' : path).replace(/^\/+/, '');
+      if (!left) return right;
+      if (!right) return left;
+      return left + '/' + right;
+    },
+    query: function (params) {
+      const encoded = queryString(params);
+      return encoded ? '?' + encoded : '';
+    },
+    cleanQuery: stripQuery,
+    validHost: validHost,
+  };
+
+  const textTools = {
+    clean: collapseTextValue,
+    str: function (value) {
+      return typeof value === 'string' && value.trim() ? value.trim() : null;
+    },
+    int: function (value, fallback) {
+      const parsed = parseInt(String(value == null ? '' : value).replace(/[^0-9-]/g, ''), 10);
+      return Number.isFinite(parsed) ? parsed : (Number.isFinite(fallback) ? fallback : 0);
+    },
+  };
+
+  const coverTools = {
+    clean: function (address, extraKeys) {
+      const absolute = absoluteUrl(address);
+      if (!absolute) return '';
+      return stripQuery(absolute, COVER_QUERY_KEYS.concat(extraKeys || []));
+    },
+  };
+
+  const pagingTools = {
+    pageOf: function (cursor, fallback) {
+      const parsed = parseInt(String(cursor == null ? '' : cursor), 10);
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : (fallback || 1);
+    },
+    nextPage: function (page) {
+      return Math.max(1, Number(page) || 1) + 1;
+    },
+  };
+
+  const errorTools = {
+    http: function (status) {
+      return new PluginError('UPSTREAM_ERROR', '页面暂时不可用（HTTP ' + status + '）');
+    },
+  };
+
   const hg = {
     PluginError: PluginError,
     codec: codec,
     crypto: crypto,
     log: pluginLog,
+    url: urlTools,
+    text: textTools,
+    cover: coverTools,
+    paging: pagingTools,
+    errors: errorTools,
     storage: {
       get: function (key) {
         return Promise.resolve(storeGet(key)).then(function (value) {
@@ -821,9 +1094,9 @@ function __guoappHgHub(host, meta, factory) {
   function coverUrl(card) {
     const cover = card && card.cover;
     if (!cover) return '';
-    if (typeof cover === 'string') return absoluteUrl(cover);
+    if (typeof cover === 'string') return coverTools.clean(cover);
     // 带 transform 的封面仍交给 guoapp：core 的封面链路会按内置规则解密
-    return typeof cover.url === 'string' ? absoluteUrl(cover.url) : '';
+    return typeof cover.url === 'string' ? coverTools.clean(cover.url) : '';
   }
 
   function cursorFor(key, page) {

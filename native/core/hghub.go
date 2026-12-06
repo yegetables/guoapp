@@ -29,17 +29,18 @@ var (
 )
 
 type hgHubMeta struct {
-	ID                string            `json:"id"`
-	Name              string            `json:"name"`
-	Version           string            `json:"version"`
-	Description       string            `json:"description"`
-	Protocol          int               `json:"protocol"`
-	Kind              string            `json:"kind"`
-	Mature            bool              `json:"mature"`
-	BaseURL           string            `json:"baseUrl"`
-	LinkDomains       []string          `json:"linkDomains"`
-	AllowInsecureHTTP bool              `json:"allowInsecureHttp"`
-	DefaultHeaders    map[string]string `json:"defaultHeaders"`
+	ID                 string            `json:"id"`
+	Name               string            `json:"name"`
+	Version            string            `json:"version"`
+	Description        string            `json:"description"`
+	Protocol           int               `json:"protocol"`
+	Kind               string            `json:"kind"`
+	Mature             bool              `json:"mature"`
+	BaseURL            string            `json:"baseUrl"`
+	LinkDomains        []string          `json:"linkDomains"`
+	AllowInsecureHTTP  bool              `json:"allowInsecureHttp"`
+	BrowserFingerprint *bool             `json:"browserFingerprint"`
+	DefaultHeaders     map[string]string `json:"defaultHeaders"`
 }
 
 func (engine *nativeEngine) convertHgHub(source string) (nativeModuleInfo, error) {
@@ -77,22 +78,24 @@ func (engine *nativeEngine) convertHgHub(source string) (nativeModuleInfo, error
 		baseURL = firstURLOrigin(trimmed)
 	}
 	adult := meta.Mature
+	fingerprint := meta.BrowserFingerprint == nil || *meta.BrowserFingerprint
 	description := strings.TrimSpace(meta.Description)
 	if description == "" {
 		description = "HGhub 导入：" + meta.Name
 	}
 	manifest := ModuleManifest{
-		ID:           moduleID,
-		Name:         meta.Name,
-		Version:      meta.Version,
-		Description:  description,
-		Runtime:      moduleRuntimeJS,
-		API:          moduleAPIVersion,
-		Adult:        &adult,
-		Hosts:        hosts,
-		HostSuffixes: suffixes,
-		BaseURL:      baseURL,
-		Capabilities: hgHubCapabilities(capabilities),
+		ID:                 moduleID,
+		Name:               meta.Name,
+		Version:            meta.Version,
+		Description:        description,
+		Runtime:            moduleRuntimeJS,
+		API:                moduleAPIVersion,
+		Adult:              &adult,
+		Hosts:              hosts,
+		HostSuffixes:       suffixes,
+		BaseURL:            baseURL,
+		Capabilities:       hgHubCapabilities(capabilities),
+		BrowserFingerprint: fingerprint,
 	}
 	encoded, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
@@ -139,7 +142,13 @@ func inspectHgHub(rewritten string) (hgHubMeta, []string, error) {
 		`crypto:{digest:function(){return []},randomUUID:function(){return ""}},` +
 		`storage:{get:function(){return null},set:function(){},remove:function(){}},` +
 		`http:{fetch:function(){throw new Error("__conversion__")}},` +
-		`html:{parse:function(){return null}},endpoint:{current:null}}`
+		`html:{parse:function(){return null}},` +
+		`url:{origin:function(){return ""},originOf:function(){return ""},absolute:function(){return ""},join:function(){return ""},query:function(){return ""},cleanQuery:function(){return ""},validHost:function(){return false}},` +
+		`text:{clean:function(){return ""},str:function(){return null},int:function(){return 0}},` +
+		`cover:{clean:function(){return ""}},` +
+		`paging:{pageOf:function(){return 1},nextPage:function(){return 2}},` +
+		`errors:{http:function(){return new Error("__conversion__")}},` +
+		`endpoint:{current:null}}`
 	program := "(function(){\n" + rewritten +
 		"\nvar __keys=[];try{var __inst=__factory(" + stub + ");if(__inst)__keys=Object.keys(__inst);}catch(__error){}\n" +
 		"return JSON.stringify({meta:__meta,keys:__keys});\n})()"

@@ -226,6 +226,62 @@ func TestUpgradeHgHubSource(t *testing.T) {
 	}
 }
 
+func TestConvertHgHubFingerprintAndHelpers(t *testing.T) {
+	source := `
+export const meta = {
+  id: 'hghub.helper',
+  name: '助手',
+  version: '1.0.0',
+  protocol: 1,
+  kind: 'source',
+  linkDomains: ['helper.example.com'],
+};
+export default function (hg) {
+  const clean = hg.text.clean;
+  const absolute = hg.url.absolute;
+  const cover = hg.cover.clean;
+  const pageOf = hg.paging.pageOf;
+  const httpError = hg.errors.http;
+  return {
+    catalog: {
+      getCategories() { return []; },
+      async list() { return { items: [], next: null }; },
+    },
+  };
+};
+`
+	engine := &nativeEngine{
+		downloader:     &Downloader{cfg: Config{dataDir: t.TempDir()}, providerHosts: map[string]string{}},
+		cacheDirectory: t.TempDir(),
+	}
+	manifestOf := func(text string) ModuleManifest {
+		info, err := engine.convertHgHub(text)
+		if err != nil {
+			t.Fatalf("convert: %v", err)
+		}
+		raw, err := os.ReadFile(filepath.Join(engine.cacheDirectory, modulePackageFolder, info.Token+".zip"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		manifest, _, err := modulePackageFiles(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var parsed ModuleManifest
+		if err := json.Unmarshal(manifest, &parsed); err != nil {
+			t.Fatal(err)
+		}
+		return parsed
+	}
+	if manifest := manifestOf(source); !manifest.BrowserFingerprint {
+		t.Fatal("HGHub 默认应启用浏览器指纹")
+	}
+	disabled := strings.Replace(source, "linkDomains:", "browserFingerprint: false,\n  linkDomains:", 1)
+	if manifest := manifestOf(disabled); manifest.BrowserFingerprint {
+		t.Fatal("显式关闭后不应启用浏览器指纹")
+	}
+}
+
 func TestFirstURLOrigin(t *testing.T) {
 	cases := map[string]string{
 		"": "",

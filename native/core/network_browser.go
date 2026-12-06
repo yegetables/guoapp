@@ -22,30 +22,46 @@ type browserHTTPClient interface {
 }
 
 type huangguoBrowserTransport struct {
-	base      http.RoundTripper
-	router    *proxyRouter
-	baseURL   func(string) string
-	insecure  bool
-	record    func(diagnosticEvent)
-	mu        sync.Mutex
-	clients   map[string]browserHTTPClient
-	newClient func(string) (browserHTTPClient, error)
+	base       http.RoundTripper
+	router     *proxyRouter
+	baseURL    func(string) string
+	downloader *Downloader
+	insecure   bool
+	record     func(diagnosticEvent)
+	mu         sync.Mutex
+	clients    map[string]browserHTTPClient
+	newClient  func(string) (browserHTTPClient, error)
+	requiredMu sync.Mutex
+	required   map[string]bool
 }
 
 func newHuangguoBrowserTransport(base http.RoundTripper, downloader *Downloader) *huangguoBrowserTransport {
 	transport := &huangguoBrowserTransport{
 		base: base, router: downloader.proxyRouter, baseURL: downloader.providerBaseURL,
-		insecure: downloader.cfg.InsecureTLS, record: downloader.recordDiagnostic,
-		clients: make(map[string]browserHTTPClient),
+		downloader: downloader, insecure: downloader.cfg.InsecureTLS, record: downloader.recordDiagnostic,
+		clients: make(map[string]browserHTTPClient), required: map[string]bool{},
 	}
 	transport.newClient = transport.createClient
 	return transport
 }
 
 func (transport *huangguoBrowserTransport) matches(request *http.Request) bool {
-	return (request.Method == http.MethodGet || request.Method == http.MethodHead) &&
-		(request.URL.Scheme == "http" || request.URL.Scheme == "https") &&
-		transport.source(request.URL) != ""
+	if request.Method == http.MethodConnect ||
+		(request.URL.Scheme != "http" && request.URL.Scheme != "https") {
+		return false
+	}
+	if transport.moduleFingerprint(moduleRequestSource(request)) {
+		return true
+	}
+	return transport.source(request.URL) != ""
+}
+
+func (transport *huangguoBrowserTransport) moduleFingerprint(source string) bool {
+	if source == "" {
+		return false
+	}
+	descriptor, ok := registeredDescriptor(source)
+	return ok && descriptor.BrowserFingerprint
 }
 
 func (transport *huangguoBrowserTransport) source(address *url.URL) string {
@@ -62,6 +78,10 @@ func (transport *huangguoBrowserTransport) source(address *url.URL) string {
 			if name = strings.ToLower(name); name == host || name == hostname {
 				return descriptor.ID
 			}
+		}
+		if transport.downloader != nil &&
+			(transport.downloader.moduleAllowsHost(descriptor.ID, hostname) || transport.downloader.moduleSeenHost(descriptor.ID, hostname)) {
+			return descriptor.ID
 		}
 	}
 	return ""
@@ -163,10 +183,104 @@ func standardBrowserHeaders(headers fhttp.Header) http.Header {
 	return result
 }
 
-func (transport *huangguoBrowserTransport) RoundTrip(request *http.Request) (*http.Response, error) {
-	if !transport.matches(request) {
-		return transport.base.RoundTrip(request)
+func moduleRequestSource(request *http.Request) string {
+	source, _ := request.Context().Value(proxySourceKey{}).(string)
+	return source
+}
+
+func (transport *huangguoBrowserTransport) requiredKey(request *http.Request) string {
+	return moduleRequestSource(request) + "|" + strings.ToLower(request.URL.Hostname())
+}
+
+func (transport *huangguoBrowserTransport) needsBrowser(request *http.Request) bool {
+	key := transport.requiredKey(request)
+	transport.requiredMu.Lock()
+	defer transport.requiredMu.Unlock()
+	return transport.required[key]
+}
+
+func (transport *huangguoBrowserTransport) markBrowser(request *http.Request) {
+	key := transport.requiredKey(request)
+	transport.requiredMu.Lock()
+	transport.required[key] = true
+	transport.requiredMu.Unlock()
+}
+
+func (transport *huangguoBrowserTransport) shouldUpgrade(request *http.Request, response *http.Response) bool {
+	if moduleRequestSource(request) == "" || response == nil {
+		return false
 	}
+	if response.StatusCode != http.StatusForbidden && response.StatusCode != http.StatusServiceUnavailable {
+		return false
+	}
+	return response.Header.Get("Cf-Mitigated") != "" ||
+		response.Header.Get("Cf-Ray") != "" ||
+		strings.Contains(strings.ToLower(response.Header.Get("Server")), "cloudflare")
+}
+
+func (transport *huangguoBrowserTransport) logFingerprint(request *http.Request, status int, message string) {
+	if transport.record == nil {
+		return
+	}
+	transport.record(diagnosticEvent{
+		Event: "module.fingerprint", Level: "info",
+		Source: moduleRequestSource(request), Host: request.URL.Hostname(),
+		HTTPStatus: status, Client: huangguoBrowserProfile, Message: message,
+	})
+}
+
+func replayRequest(request *http.Request) *http.Request {
+	if request.Body == nil || request.Body == http.NoBody || request.GetBody == nil {
+		return request
+	}
+	body, err := request.GetBody()
+	if err != nil {
+		return nil
+	}
+	clone := request.Clone(request.Context())
+	clone.Body = body
+	return clone
+}
+
+func (transport *huangguoBrowserTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if transport.matches(request) || transport.needsBrowser(request) {
+		return transport.roundTripBrowser(request)
+	}
+	response, err := transport.base.RoundTrip(request)
+	if err != nil {
+		if moduleRequestSource(request) != "" {
+			if retry := replayRequest(request); retry != nil {
+				if retried, retryErr := transport.roundTripBrowser(retry); retryErr == nil {
+					transport.markBrowser(request)
+					transport.logFingerprint(request, retried.StatusCode, "普通请求失败，改用浏览器指纹")
+					return retried, nil
+				}
+			}
+		}
+		return response, err
+	}
+	if !transport.shouldUpgrade(request, response) {
+		return response, nil
+	}
+	original := response
+	retry := replayRequest(request)
+	if retry == nil {
+		return original, nil
+	}
+	retried, retryErr := transport.roundTripBrowser(retry)
+	if retryErr == nil && retried.StatusCode < http.StatusBadRequest {
+		original.Body.Close()
+		transport.markBrowser(request)
+		transport.logFingerprint(request, retried.StatusCode, "检测到浏览器校验，改用浏览器指纹")
+		return retried, nil
+	}
+	if retried != nil && retried.Body != nil {
+		retried.Body.Close()
+	}
+	return original, nil
+}
+
+func (transport *huangguoBrowserTransport) roundTripBrowser(request *http.Request) (*http.Response, error) {
 	client, err := transport.client(request)
 	if err != nil {
 		return nil, fmt.Errorf("浏览器指纹客户端初始化失败：%w", PublicError(err))

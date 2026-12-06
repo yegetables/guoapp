@@ -167,6 +167,22 @@ func (d *Downloader) RequestModuleHost(source, host string) bool {
 	return true
 }
 
+func (d *Downloader) moduleSeenHost(source, host string) bool {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" {
+		return false
+	}
+	d.providerMu.Lock()
+	defer d.providerMu.Unlock()
+	d.loadModuleHostsLocked()
+	for _, existing := range d.hostPolicies[source].Hosts {
+		if existing == host {
+			return true
+		}
+	}
+	return false
+}
+
 func (d *Downloader) AllowsDynamicHost(source, host string) bool {
 	clean := normalizeModuleHost(host)
 	if clean == "" {
