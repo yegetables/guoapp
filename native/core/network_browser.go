@@ -213,9 +213,12 @@ func (transport *browserTransport) shouldUpgrade(request *http.Request, response
 	if response.StatusCode != http.StatusForbidden && response.StatusCode != http.StatusServiceUnavailable {
 		return false
 	}
-	return response.Header.Get("Cf-Mitigated") != "" ||
+	if response.Header.Get("Cf-Mitigated") != "" ||
 		response.Header.Get("Cf-Ray") != "" ||
-		strings.Contains(strings.ToLower(response.Header.Get("Server")), "cloudflare")
+		strings.Contains(strings.ToLower(response.Header.Get("Server")), "cloudflare") {
+		return true
+	}
+	return request.Method == http.MethodGet || request.Method == http.MethodHead
 }
 
 func (transport *browserTransport) logFingerprint(request *http.Request, status int, message string) {

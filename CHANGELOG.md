@@ -21,6 +21,7 @@
 - MCP 鉴权只接受 `Authorization: Bearer` 与 `X-MCP-Token`，移除 `?token=`。
 - 原生模块请求自动补 `Referer` / `Origin` / `User-Agent`；适配层移除未使用的分页/错误/文本工具，封面清理只处理 `auth_key`。
 - 插件运行时统一更名为 HPP：内部类型、文件与模块 id 前缀改为 `hpp-`，插件 API 对象统一为 `host`。
+- 原生模块 GET/HEAD 遇到任意 403/503 自动尝试浏览器指纹，不再依赖模块声明；POST 仅带 Cloudflare 特征时重试。
 - 资源解析不再按 IP 段拒绝地址，代理和 fake-IP 环境下也能正常连接。
 - 恢复「启动时需要登录」开关，锁定入口改为回到课程首页。
 - 应用更新检查保持上游实现，本 fork 不再改这部分。

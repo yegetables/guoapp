@@ -14,7 +14,7 @@
 | 运行时 | `native/core/module_script.go` | fetch、Cookie 罐、调用 id、Promise 推进、中断实例复用 |
 | 运行时 | `native/core/module_hosts.go` | 记录模块发现的访问域名（自动放行，不再作为授权开关） |
 | 运行时 | `native/core/module_install.go` | 安装时保存 `source.js`、卸载时清理 |
-| 运行时 | `native/core/network_browser.go` | 浏览器指纹传输；HPP 默认启用，WAF 拦截时自动重试 |
+| 运行时 | `native/core/network_browser.go` | 浏览器指纹传输；HPP 默认启用，原生模块 GET/HEAD 403/503 自动重试 |
 | 运行时 | `native/core/hpp_source.go` | 适配层版本与启动自动重建 |
 | 调试 | `native/core/module_probe.go`、`module_reload.go` | `module_debug`、热重载 |
 | 核心钩子 | `native/core/app_runtime.go` | `moduleProbe`/`reloadModules` 分发、`staticHosts` |

@@ -1,11 +1,49 @@
 package core
 
 import (
+	"context"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+func TestBrowserUpgradesModule403WithoutCloudflare(t *testing.T) {
+	transport := &browserTransport{}
+	request := func(method, source string) *http.Request {
+		req, err := http.NewRequest(method, "https://api.example.invalid/x", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if source != "" {
+			req = req.WithContext(context.WithValue(req.Context(), proxySourceKey{}, source))
+		}
+		return req
+	}
+	response := func(status int, header http.Header) *http.Response {
+		return &http.Response{StatusCode: status, Header: header}
+	}
+	if !transport.shouldUpgrade(request(http.MethodGet, "module"), response(403, http.Header{})) {
+		t.Fatal("模块 GET 403 应尝试浏览器指纹")
+	}
+	if !transport.shouldUpgrade(request(http.MethodHead, "module"), response(503, http.Header{})) {
+		t.Fatal("模块 HEAD 503 应尝试浏览器指纹")
+	}
+	if transport.shouldUpgrade(request(http.MethodPost, "module"), response(403, http.Header{})) {
+		t.Fatal("模块 POST 403 不应自动重试")
+	}
+	cloudflare := http.Header{"Cf-Ray": {"test"}}
+	if !transport.shouldUpgrade(request(http.MethodPost, "module"), response(403, cloudflare)) {
+		t.Fatal("带 Cloudflare 特征的 POST 403 应重试")
+	}
+	if transport.shouldUpgrade(request(http.MethodGet, ""), response(403, http.Header{})) {
+		t.Fatal("没有模块来源时不应重试")
+	}
+	if transport.shouldUpgrade(request(http.MethodGet, "module"), response(401, http.Header{})) {
+		t.Fatal("401 不应重试")
+	}
+}
 
 func TestBrowserFingerprintFollowsLoadedModules(t *testing.T) {
 	data := t.TempDir()
