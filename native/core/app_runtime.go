@@ -25,23 +25,23 @@ type Config struct {
 }
 
 type Downloader struct {
-	rankings          rankingCache
-	cfg               Config
-	client            *http.Client
-	relaxedClient     *http.Client
-	reserveMu         sync.Mutex
-	reserveNext       uint64
-	reservations      map[uint64]func()
-	providerMu        sync.Mutex
-	providerHosts     map[string]string
-	hostPolicies      map[string]moduleHostPolicy
-	staticHosts       map[string][]string
-	hostsLoaded       bool
-	providersMu       sync.Mutex
-	providers         map[string]Provider
-	providerRevisions map[string]uint64
-	limiter           *requestLimiter
-	proxyRouter       *proxyRouter
+	rankings           rankingCache
+	cfg                Config
+	client             *http.Client
+	relaxedClient      *http.Client
+	reserveMu          sync.Mutex
+	reserveNext        uint64
+	reservations       map[uint64]func()
+	providerMu         sync.Mutex
+	providerHosts      map[string]string
+	hostPolicies       map[string]moduleHostPolicy
+	staticHosts        map[string][]string
+	hostsLoaded        bool
+	providersMu        sync.Mutex
+	providers          map[string]Provider
+	providerRevisions  map[string]uint64
+	limiter            *requestLimiter
+	proxyRouter        *proxyRouter
 	directOnce         sync.Once
 	direct             *http.Client
 	diagnostics        *diagnosticLog
@@ -280,7 +280,7 @@ func newNativeEngine(directory, cache, downloads string) (*nativeEngine, error) 
 	transport.ResponseHeaderTimeout = 20 * time.Second
 	transport.Proxy = router.proxy
 	cdn := newCDNTransport(transport, newDNSResolver(transport))
-	d.client = &http.Client{Transport: newHuangguoBrowserTransport(cdn, d), Timeout: 45 * time.Second,
+	d.client = &http.Client{Transport: newBrowserTransport(cdn, d), Timeout: 45 * time.Second,
 		CheckRedirect: func(request *http.Request, via []*http.Request) error {
 			if len(via) >= 10 {
 				return errors.New("站源重定向次数过多")
@@ -297,7 +297,7 @@ func newNativeEngine(directory, cache, downloads string) (*nativeEngine, error) 
 	relaxedTransport := transport.Clone()
 	relaxedTransport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true}
 	relaxedCDN := newCDNTransport(relaxedTransport, newDNSResolver(relaxedTransport))
-	d.relaxedClient = &http.Client{Transport: newHuangguoBrowserTransport(relaxedCDN, d), Timeout: 45 * time.Second}
+	d.relaxedClient = &http.Client{Transport: newBrowserTransport(relaxedCDN, d), Timeout: 45 * time.Second}
 	d.loadModules()
 	engine.loadResourceSettings()
 	d.loadRankingCache()

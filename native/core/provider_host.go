@@ -352,7 +352,7 @@ func (d *Downloader) SaveState(name string, data []byte) error {
 func (d *Downloader) directClient() *http.Client {
 	d.directOnce.Do(func() {
 		if d.client != nil && d.client.Transport != nil {
-			if _, production := d.client.Transport.(*huangguoBrowserTransport); !production {
+			if _, production := d.client.Transport.(*browserTransport); !production {
 				d.direct = &http.Client{Transport: d.client.Transport}
 				return
 			}

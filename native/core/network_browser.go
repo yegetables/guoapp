@@ -14,14 +14,14 @@ import (
 	"github.com/bogdanfinn/tls-client/profiles"
 )
 
-const huangguoBrowserProfile = "Chrome 150"
+const browserProfile = "Chrome 150"
 
 type browserHTTPClient interface {
 	Do(*fhttp.Request) (*fhttp.Response, error)
 	CloseIdleConnections()
 }
 
-type huangguoBrowserTransport struct {
+type browserTransport struct {
 	base       http.RoundTripper
 	router     *proxyRouter
 	baseURL    func(string) string
@@ -35,8 +35,8 @@ type huangguoBrowserTransport struct {
 	required   map[string]bool
 }
 
-func newHuangguoBrowserTransport(base http.RoundTripper, downloader *Downloader) *huangguoBrowserTransport {
-	transport := &huangguoBrowserTransport{
+func newBrowserTransport(base http.RoundTripper, downloader *Downloader) *browserTransport {
+	transport := &browserTransport{
 		base: base, router: downloader.proxyRouter, baseURL: downloader.providerBaseURL,
 		downloader: downloader, insecure: downloader.cfg.InsecureTLS, record: downloader.recordDiagnostic,
 		clients: make(map[string]browserHTTPClient), required: map[string]bool{},
@@ -45,7 +45,7 @@ func newHuangguoBrowserTransport(base http.RoundTripper, downloader *Downloader)
 	return transport
 }
 
-func (transport *huangguoBrowserTransport) matches(request *http.Request) bool {
+func (transport *browserTransport) matches(request *http.Request) bool {
 	if request.Method == http.MethodConnect ||
 		(request.URL.Scheme != "http" && request.URL.Scheme != "https") {
 		return false
@@ -56,7 +56,7 @@ func (transport *huangguoBrowserTransport) matches(request *http.Request) bool {
 	return transport.source(request.URL) != ""
 }
 
-func (transport *huangguoBrowserTransport) moduleFingerprint(source string) bool {
+func (transport *browserTransport) moduleFingerprint(source string) bool {
 	if source == "" {
 		return false
 	}
@@ -64,7 +64,7 @@ func (transport *huangguoBrowserTransport) moduleFingerprint(source string) bool
 	return ok && descriptor.BrowserFingerprint
 }
 
-func (transport *huangguoBrowserTransport) source(address *url.URL) string {
+func (transport *browserTransport) source(address *url.URL) string {
 	host, hostname := strings.ToLower(address.Host), strings.ToLower(address.Hostname())
 	for _, descriptor := range registeredDescriptors() {
 		if !descriptor.BrowserFingerprint {
@@ -87,7 +87,7 @@ func (transport *huangguoBrowserTransport) source(address *url.URL) string {
 	return ""
 }
 
-func (transport *huangguoBrowserTransport) createClient(proxy string) (browserHTTPClient, error) {
+func (transport *browserTransport) createClient(proxy string) (browserHTTPClient, error) {
 	idleTimeout := 90 * time.Second
 	options := []tlsclient.HttpClientOption{
 		tlsclient.WithClientProfile(profiles.Chrome_150),
@@ -108,7 +108,7 @@ func (transport *huangguoBrowserTransport) createClient(proxy string) (browserHT
 	return tlsclient.NewHttpClient(tlsclient.NewNoopLogger(), options...)
 }
 
-func (transport *huangguoBrowserTransport) client(request *http.Request) (browserHTTPClient, error) {
+func (transport *browserTransport) client(request *http.Request) (browserHTTPClient, error) {
 	transport.mu.Lock()
 	defer transport.mu.Unlock()
 	proxy, err := transport.router.proxy(request)
@@ -138,7 +138,7 @@ func (transport *huangguoBrowserTransport) client(request *http.Request) (browse
 	return client, nil
 }
 
-func huangguoBrowserHeaders(request *http.Request) fhttp.Header {
+func browserHeaders(request *http.Request) fhttp.Header {
 	headers := fhttp.Header{
 		"sec-ch-ua":                 {`"Chromium";v="150", "Google Chrome";v="150", "Not_A Brand";v="24"`},
 		"sec-ch-ua-mobile":          {"?0"},
@@ -188,25 +188,25 @@ func moduleRequestSource(request *http.Request) string {
 	return source
 }
 
-func (transport *huangguoBrowserTransport) requiredKey(request *http.Request) string {
+func (transport *browserTransport) requiredKey(request *http.Request) string {
 	return moduleRequestSource(request) + "|" + strings.ToLower(request.URL.Hostname())
 }
 
-func (transport *huangguoBrowserTransport) needsBrowser(request *http.Request) bool {
+func (transport *browserTransport) needsBrowser(request *http.Request) bool {
 	key := transport.requiredKey(request)
 	transport.requiredMu.Lock()
 	defer transport.requiredMu.Unlock()
 	return transport.required[key]
 }
 
-func (transport *huangguoBrowserTransport) markBrowser(request *http.Request) {
+func (transport *browserTransport) markBrowser(request *http.Request) {
 	key := transport.requiredKey(request)
 	transport.requiredMu.Lock()
 	transport.required[key] = true
 	transport.requiredMu.Unlock()
 }
 
-func (transport *huangguoBrowserTransport) shouldUpgrade(request *http.Request, response *http.Response) bool {
+func (transport *browserTransport) shouldUpgrade(request *http.Request, response *http.Response) bool {
 	if moduleRequestSource(request) == "" || response == nil {
 		return false
 	}
@@ -218,14 +218,14 @@ func (transport *huangguoBrowserTransport) shouldUpgrade(request *http.Request, 
 		strings.Contains(strings.ToLower(response.Header.Get("Server")), "cloudflare")
 }
 
-func (transport *huangguoBrowserTransport) logFingerprint(request *http.Request, status int, message string) {
+func (transport *browserTransport) logFingerprint(request *http.Request, status int, message string) {
 	if transport.record == nil {
 		return
 	}
 	transport.record(diagnosticEvent{
 		Event: "module.fingerprint", Level: "info",
 		Source: moduleRequestSource(request), Host: request.URL.Hostname(),
-		HTTPStatus: status, Client: huangguoBrowserProfile, Message: message,
+		HTTPStatus: status, Client: browserProfile, Message: message,
 	})
 }
 
@@ -242,7 +242,7 @@ func replayRequest(request *http.Request) *http.Request {
 	return clone
 }
 
-func (transport *huangguoBrowserTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+func (transport *browserTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	if transport.matches(request) || transport.needsBrowser(request) {
 		return transport.roundTripBrowser(request)
 	}
@@ -280,7 +280,7 @@ func (transport *huangguoBrowserTransport) RoundTrip(request *http.Request) (*ht
 	return original, nil
 }
 
-func (transport *huangguoBrowserTransport) roundTripBrowser(request *http.Request) (*http.Response, error) {
+func (transport *browserTransport) roundTripBrowser(request *http.Request) (*http.Response, error) {
 	client, err := transport.client(request)
 	if err != nil {
 		return nil, fmt.Errorf("浏览器指纹客户端初始化失败：%w", PublicError(err))
@@ -289,7 +289,7 @@ func (transport *huangguoBrowserTransport) roundTripBrowser(request *http.Reques
 	if err != nil {
 		return nil, err
 	}
-	upstream.Header = huangguoBrowserHeaders(request)
+	upstream.Header = browserHeaders(request)
 	upstream.Host = request.Host
 	upstream.ContentLength = request.ContentLength
 	upstream.GetBody = request.GetBody
@@ -319,14 +319,14 @@ func (transport *huangguoBrowserTransport) roundTripBrowser(request *http.Reques
 			level = "warning"
 		}
 		transport.record(diagnosticEvent{Event: "network.browser_request", Level: level, Source: transport.source(request.URL),
-			Host: request.URL.Hostname(), HTTPStatus: result.StatusCode, Client: huangguoBrowserProfile,
+			Host: request.URL.Hostname(), HTTPStatus: result.StatusCode, Client: browserProfile,
 			Protocol: result.Proto, CFRay: Truncate(result.Header.Get("Cf-Ray"), 128),
 			ResponseType: Truncate(result.Header.Get("Content-Type"), 128), Message: "浏览器指纹请求完成"})
 	}
 	return result, nil
 }
 
-func (transport *huangguoBrowserTransport) CloseIdleConnections() {
+func (transport *browserTransport) CloseIdleConnections() {
 	transport.mu.Lock()
 	for key, client := range transport.clients {
 		client.CloseIdleConnections()

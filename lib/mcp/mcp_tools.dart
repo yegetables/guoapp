@@ -143,7 +143,7 @@ class McpTools {
       name: 'module_get',
       description: '读取已安装模块的 manifest.json 与 main.js 源码，便于本地修改后重新安装。',
       schema: _object({
-        'id': {'type': 'string', 'description': '模块 id，例如 huangguoai'},
+        'id': {'type': 'string', 'description': '模块 id，例如 hghub-demo'},
         'include_script': {'type': 'boolean', 'default': true},
       }),
       run: _moduleGet,

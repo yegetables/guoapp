@@ -31,7 +31,9 @@ func newCDNTransport(base *http.Transport, resolver *dnsResolver) *cdnTransport 
 }
 
 func (transport *cdnTransport) RoundTrip(request *http.Request) (*http.Response, error) {
-	if request.URL.Scheme != "https" || (!protectedCDNHost(request.URL.Hostname()) && request.Context().Value(nativeCoverNetworkKey{}) != true) || (request.Method != http.MethodGet && request.Method != http.MethodHead) {
+	if request.URL.Scheme != "https" ||
+		request.Context().Value(nativeCoverNetworkKey{}) != true ||
+		(request.Method != http.MethodGet && request.Method != http.MethodHead) {
 		response, err := transport.base.RoundTrip(request)
 		if err == nil || !blockedHostLookup(request, err) {
 			return response, err
