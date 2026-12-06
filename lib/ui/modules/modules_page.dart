@@ -1551,6 +1551,10 @@ class _ModuleHostsSectionState extends State<_ModuleHostsSection> {
         if (policy.hosts.isNotEmpty) ...[
           Padding(
             padding: const EdgeInsets.only(top: 6),
+            child: Text(tr('已发现域名'), style: theme.textTheme.bodySmall),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
             child: Wrap(
               spacing: 6,
               runSpacing: 6,
@@ -1572,7 +1576,7 @@ class _ModuleHostsSectionState extends State<_ModuleHostsSection> {
                         ).repository.clearModuleHosts(widget.module.id),
                       ),
                     ),
-              child: Text(tr('清除已授权域名')),
+              child: Text(tr('清除已发现域名')),
             ),
           ),
         ],

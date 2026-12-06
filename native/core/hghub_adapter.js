@@ -112,37 +112,35 @@ function __guoappHgHub(host, meta, factory) {
 
   async function ensureEndpoint() {
     if (state.endpoint !== null) return;
+    const caps = plugin();
+    if (caps && caps.endpoints && typeof caps.endpoints.list === 'function') {
+      try {
+        const list = await caps.endpoints.list({}, context);
+        if (Array.isArray(list) && list.length) {
+          const entry = list[0];
+          if (entry && typeof entry.url === 'string' && entry.url) {
+            try {
+              host.requestHost(hostOf(entry.url));
+            } catch (error) {
+              /* 记录失败不影响本次使用 */
+            }
+            log('endpoint ' + hostOf(entry.url));
+            state.endpoint = entry;
+            try {
+              host.rememberSite(entry.url);
+            } catch (error) {
+              /* 记录失败不影响本次使用 */
+            }
+            return;
+          }
+        }
+      } catch (error) {
+        /* 拿不到线路时继续用记录线路或插件兜底地址 */
+      }
+    }
     const site = preferredSite();
     if (site) {
       state.endpoint = { id: 'preferred', label: '当前线路', url: site };
-      return;
-    }
-    const caps = plugin();
-    if (!caps || !caps.endpoints || typeof caps.endpoints.list !== 'function') return;
-    try {
-      const list = await caps.endpoints.list({}, context);
-      if (!Array.isArray(list) || !list.length) return;
-      const entry = list[0];
-      if (!entry || typeof entry.url !== 'string' || !entry.url) return;
-      let allowed = false;
-      try {
-        allowed = host.requestHost(hostOf(entry.url));
-      } catch (error) {
-        allowed = false;
-      }
-      if (!allowed) {
-        log('endpoint denied ' + hostOf(entry.url));
-        return;
-      }
-      log('endpoint ' + hostOf(entry.url));
-      state.endpoint = entry;
-      try {
-        host.rememberSite(entry.url);
-      } catch (error) {
-        /* 记录失败不影响本次使用 */
-      }
-    } catch (error) {
-      /* 拿不到线路时交给插件自己的兜底地址 */
     }
   }
 

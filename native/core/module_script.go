@@ -577,6 +577,11 @@ func (p *jsProvider) hostObject(instance *jsInstance) *goja.Object {
 		"requestHost": func(host string) bool {
 			clean := strings.ToLower(strings.TrimSpace(host))
 			if clean != "" {
+				if dynamic, ok := p.host.(interface {
+					RequestModuleHost(string, string) bool
+				}); ok {
+					_ = dynamic.RequestModuleHost(id, clean)
+				}
 				if downloader, ok := p.host.(*Downloader); ok {
 					downloader.recordDiagnostic(diagnosticEvent{Time: time.Now(), Level: "info", Event: "module.host", Source: id, Host: clean, Message: "模块申请访问域名"})
 				}

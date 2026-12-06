@@ -23,11 +23,18 @@ func ValidNativeCategory(source, category string) bool {
 	if category == "" {
 		return true
 	}
-	if len(category) > 256 || strings.ContainsAny(category, "|\x00\r\n") {
+	descriptor, ok := registeredDescriptor(source)
+	if !ok {
 		return false
 	}
-	if descriptor, ok := registeredDescriptor(source); ok {
-		return descriptor.ValidCategory != nil && descriptor.ValidCategory(category)
+	if descriptor.ValidCategory != nil {
+		if len(category) > 256 || strings.ContainsAny(category, "|\x00\r\n") {
+			return false
+		}
+		return descriptor.ValidCategory(category)
+	}
+	if len(category) > 128 || strings.ContainsAny(category, "|/\\\x00\r\n") {
+		return false
 	}
 	return false
 }

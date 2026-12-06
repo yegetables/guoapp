@@ -156,9 +156,6 @@ func (d *Downloader) RequestModuleHost(source, host string) bool {
 		d.hostPolicies = map[string]moduleHostPolicy{}
 	}
 	policy := d.hostPolicies[source]
-	if !policy.AllowDynamic && !d.globalAllowDynamicLocked() {
-		return false
-	}
 	for _, existing := range policy.Hosts {
 		if existing == clean {
 			return true

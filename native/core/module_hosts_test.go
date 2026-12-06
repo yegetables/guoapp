@@ -2,40 +2,29 @@ package core
 
 import "testing"
 
-func TestModuleHostsGlobalAllow(t *testing.T) {
+func TestModuleHostDiscoveryRecordsHosts(t *testing.T) {
 	downloader := &Downloader{cfg: Config{dataDir: t.TempDir()}, providerHosts: map[string]string{}}
-	if downloader.RequestModuleHost("hghub-demo", "media.example.com") {
-		t.Fatal("默认不应放行清单外域名")
-	}
-	if err := downloader.SetModuleAllowDynamicGlobal(true); err != nil {
-		t.Fatal(err)
+	if !downloader.RequestModuleHost("hghub-demo", "media.example.com") {
+		t.Fatal("未声明域名应自动放行")
 	}
 	if !downloader.RequestModuleHost("hghub-demo", "media.example.com") {
-		t.Fatal("全局允许后应放行")
+		t.Fatal("重复申请应继续放行")
 	}
-	if !downloader.AllowsDynamicHost("hghub-other", "cdn.example.com") {
-		t.Fatal("全局允许应作用于所有模块")
+	policy := downloader.ModuleHosts("hghub-demo")
+	if len(policy.Hosts) != 1 || policy.Hosts[0] != "media.example.com" {
+		t.Fatalf("已发现域名 = %v", policy.Hosts)
 	}
-	if !downloader.ModuleHostsGlobal().AllowDynamic {
-		t.Fatal("全局状态未保存")
-	}
-	if err := downloader.SetModuleAllowDynamicGlobal(false); err != nil {
-		t.Fatal(err)
-	}
-	if downloader.AllowsDynamicHost("hghub-other", "cdn.example.com") {
-		t.Fatal("关闭后不应再放行")
-	}
-}
 
-func TestModuleHostsPerModule(t *testing.T) {
-	downloader := &Downloader{cfg: Config{dataDir: t.TempDir()}, providerHosts: map[string]string{}}
-	if err := downloader.SetModuleAllowDynamic("hghub-demo", true); err != nil {
+	reloaded := &Downloader{cfg: Config{dataDir: downloader.cfg.dataDir}, providerHosts: map[string]string{}}
+	policy = reloaded.ModuleHosts("hghub-demo")
+	if len(policy.Hosts) != 1 || policy.Hosts[0] != "media.example.com" {
+		t.Fatalf("重启后已发现域名 = %v", policy.Hosts)
+	}
+
+	if err := downloader.ClearModuleHosts("hghub-demo"); err != nil {
 		t.Fatal(err)
 	}
-	if !downloader.RequestModuleHost("hghub-demo", "media.example.com") {
-		t.Fatal("模块允许后应放行")
-	}
-	if downloader.AllowsDynamicHost("hghub-demo", "cdn.example.com") {
-		t.Fatal("未申请过的域名不应直接放行")
+	if hosts := downloader.ModuleHosts("hghub-demo").Hosts; len(hosts) != 0 {
+		t.Fatalf("清除后仍有域名：%v", hosts)
 	}
 }

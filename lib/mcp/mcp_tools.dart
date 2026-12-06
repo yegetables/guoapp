@@ -200,13 +200,10 @@ class McpTools {
     ),
     McpTool(
       name: 'module_hosts',
-      description:
-          '查看或设置动态域名授权：source 指定模块，allow 开关，clear 清空已授权域名，global 为全局开关。',
+      description: '查看模块已发现的访问域名与当前线路；clear 清空已发现域名。',
       schema: _object({
         'source': {'type': 'string'},
-        'allow': {'type': 'boolean'},
         'clear': {'type': 'boolean'},
-        'global': {'type': 'boolean'},
       }),
       run: _moduleHosts,
     ),
@@ -555,37 +552,13 @@ class McpTools {
   }
 
   Future<Object?> _moduleHosts(Map<String, Object?> arguments) async {
-    if (arguments['global'] == true) {
-      if (arguments['allow'] is bool) {
-        await repository.setModuleAllowDynamicGlobal(
-          arguments['allow']! as bool,
-        );
-      }
-      final policy = await repository.moduleHostsGlobal();
-      return {
-        'global': true,
-        'allowDynamic': policy.allowDynamic,
-        'hosts': policy.hosts,
-      };
-    }
     final source = _text(arguments, 'source');
     if (!validSourceId(source)) throw const McpToolFailure('站源 id 无效');
-    if (arguments['allow'] is bool) {
-      await repository.setModuleAllowDynamic(
-        source,
-        arguments['allow']! as bool,
-      );
-    }
     if (arguments['clear'] == true) {
       await repository.clearModuleHosts(source);
     }
     final policy = await repository.moduleHosts(source);
-    return {
-      'source': source,
-      'allowDynamic': policy.allowDynamic,
-      'hosts': policy.hosts,
-      'site': policy.site,
-    };
+    return {'source': source, 'hosts': policy.hosts, 'site': policy.site};
   }
 
   Future<Object?> _moduleReload(Map<String, Object?> arguments) async {
