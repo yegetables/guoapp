@@ -289,8 +289,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             clang cmake ninja-build pkg-config \
             libgtk-3-dev liblzma-dev libstdc++-12-dev \
-            libmpv-dev mpv libepoxy-dev libjson-glib-dev \
-            libx265-dev libvidstab-dev patchelf file
+            libepoxy-dev libjson-glib-dev \
+            libva2 libva-drm2 libva-wayland2 libva-x11-2 libasound2 libpulse0 \
+            libx265-dev libvidstab-dev libxvidcore4 patchelf file
           curl -fsSL -o "$RUNNER_TEMP/appimagetool" \
             https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x "$RUNNER_TEMP/appimagetool"
@@ -335,6 +336,7 @@ jobs:
 
           iOS：
           - *-ios-unsigned.ipa：未签名 IPA，可用相关工具安装
+          - AltStore / SideStore 更新源：https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/altstore.json
 
           Windows：
           - *-windows-x64-setup.exe：安装包，默认安装到当前用户，无需管理员权限；安装时可改为所有用户
@@ -361,6 +363,13 @@ jobs:
             { printf '更新内容：\n\n%s\n\n' "$changes"; cat notes.md; } > notes.tmp
             mv notes.tmp notes.md
           fi
+          python scripts/altstore_source.py \
+            --channel stable \
+            --ipa release \
+            --tag "$TAG" \
+            --repository "$GITHUB_REPOSITORY" \
+            --output release/altstore.json \
+            --notes-file changes.md
           gh release create "$TAG" release/* --target "$GITHUB_SHA" --title "小果影视 ${VERSION}" --notes-file notes.md
       - name: 推送到 Telegram 频道
         continue-on-error: true
