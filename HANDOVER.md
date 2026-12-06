@@ -703,10 +703,10 @@ stat -c '%i %h %n' ~/.agents/secrets/qinghe-signing/key.properties android/key.p
 - 入口：`设置 › 诊断 › MCP 调试服务`
 - 默认端口 **8739**，可改 1024–65535；改端口或重置令牌会自动重启服务
 - 地址：`http://<局域网 IP>:<端口>/mcp`，只接受 `POST`，只返回 JSON（不实现 SSE），`GET` 返回 405
-- 鉴权：首次启用自动生成 24 字节令牌，三种写法都认
+- 鉴权：首次启用自动生成 24 字节令牌，只接受两种写法
   - `Authorization: Bearer <token>`
-  - `?token=<token>`
   - `X-Mcp-Token: <token>`
+  - `?token=` 已移除，使用它会返回 401
 - 开关和令牌存在 SharedPreferences（`mcp.enabled` / `mcp.port` / `mcp.token`），重启应用后如果开着会自动启动
 - 卡片里可复制地址、客户端配置 JSON（`mcpServers` 形式）和令牌
 
@@ -724,9 +724,13 @@ curl -s http://192.168.6.99:8739/mcp \
 | `app_info` | 版本、平台、局域网地址、当前用户、站源与模块数量 |
 | `log_list` | `kind=diary/gate/native/all` 的日志尾部 |
 | `log_clear` | 清空日记 / 课程入口日志 |
-| `network_log_list` | `module.request`、`module_load`、`module`、`network.browser_request`、`stream.*` 事件 |
+| `network_log_list` | `module.request`、`module.host`、`module.loaded`、`module.empty_catalog`、`module.fingerprint`、`module_load`、`module`、`network.browser_request`、`stream.*` 事件 |
 | `module_list` | 已安装模块与加载错误 |
 | `module_get` | 读取模块的 `manifest.json` 与 `main.js` |
+| `module_debug` | 直接调用站源能力（categories/catalog/search/detail/playback/cover），返回结果和本次请求的追踪事件 |
+| `module_logs` | 按站源过滤模块事件（请求、插件日志、封面失败） |
+| `module_hosts` | 查看模块已发现的访问域名与当前线路，`clear` 清空记录 |
+| `module_import_plugin` | 把 HGHub/HPP 插件转换为本地模块并安装 |
 | `module_validate` | 校验模块包（url / zip_base64 / manifest+script），返回 token |
 | `module_save` | 安装或更新模块，默认安装后启用站源 |
 | `module_remove` | 卸载模块 |
@@ -739,9 +743,9 @@ curl -s http://192.168.6.99:8739/mcp \
 ### 15.3 安全边界
 
 - 没有 TLS，只应在可信局域网内开启；令牌泄露等于把调试接口交出去，用完可在卡片里重置
-- 服务与课程入口解耦：应用启动后即运行，工具在 `LocalStore.runTrusted` 会话里执行，未输入课程码也能读日志、安装和调试模块；令牌是唯一凭证
-- 写工具（安装/卸载/切换开关）仍要管理员身份且本地记录未锁定
-- 日志不记录模块输入内容；`module.request` 只记方法、路径和状态码，不记查询串
+- 服务与课程入口解耦：应用启动后即运行，工具在 `LocalStore.runTrusted` 会话里执行；开启 MCP 即视为授权，未输入课程码也能读日志、安装和调试模块，锁屏时同样可操作；令牌是唯一凭证
+- 写工具（安装/卸载/切换开关）仍要求管理员身份
+- 日志不记录模块请求体或查询参数值；`module.request` 记录方法、路径、host、状态码、耗时、字节数、调用 id 和查询参数名；模块访问域名、模块加载信息、空分类和指纹切换分别记录为 `module.host`、`module.loaded`、`module.empty_catalog`、`module.fingerprint`
 - 新增 `module.request` 的位置是 `native/core/provider_host.go` 的 `recordModuleRequest`，`FetchText` 和 `Fetch` 两条路径都会记录
 
 ### 15.4 排查模块加载不出来

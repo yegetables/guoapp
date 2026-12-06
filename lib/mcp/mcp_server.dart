@@ -307,8 +307,6 @@ class McpServer {
     if (header.toLowerCase().startsWith('bearer ')) {
       return _sameSecret(header.substring(7).trim());
     }
-    final token = request.uri.queryParameters['token'];
-    if (token != null && token.isNotEmpty) return _sameSecret(token);
     return _sameSecret(request.headers.value('x-mcp-token') ?? '');
   }
 

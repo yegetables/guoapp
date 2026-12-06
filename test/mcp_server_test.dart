@@ -154,15 +154,21 @@ void main() {
     Future<HttpClientResponse> post(
       String body, {
       String? token,
+      String? queryToken,
       String? path,
+      bool headerToken = false,
     }) async {
+      final query = queryToken == null
+          ? ''
+          : '?token=${Uri.encodeQueryComponent(queryToken)}';
       final request = await client.postUrl(
-        Uri.parse(
-          'http://127.0.0.1:${server.port}${path ?? '/mcp'}?token=${token == null ? '' : Uri.encodeQueryComponent(token)}',
-        ),
+        Uri.parse('http://127.0.0.1:${server.port}${path ?? '/mcp'}$query'),
       );
       if (token != null) {
         request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      }
+      if (headerToken && token != null) {
+        request.headers.set('X-MCP-Token', token);
       }
       request.write(body);
       return request.close();
@@ -170,6 +176,16 @@ void main() {
 
     final unauthorized = await post('{}');
     expect(unauthorized.statusCode, HttpStatus.unauthorized);
+
+    final queryOnly = await post('{}', queryToken: 'secret-token');
+    expect(queryOnly.statusCode, HttpStatus.unauthorized);
+
+    final headerOnly = await post(
+      jsonEncode({'jsonrpc': '2.0', 'id': 9, 'method': 'ping'}),
+      token: 'secret-token',
+      headerToken: true,
+    );
+    expect(headerOnly.statusCode, HttpStatus.ok);
 
     final response = await post(
       jsonEncode({'jsonrpc': '2.0', 'id': 1, 'method': 'ping'}),
