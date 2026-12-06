@@ -276,9 +276,16 @@ export default function (hg) {
 	if manifest := manifestOf(source); !manifest.BrowserFingerprint {
 		t.Fatal("HGHub 默认应启用浏览器指纹")
 	}
+	if manifest := manifestOf(source); !manifest.AllowEmptyCatalog {
+		t.Fatal("HGHub 默认应允许空分类")
+	}
 	disabled := strings.Replace(source, "linkDomains:", "browserFingerprint: false,\n  linkDomains:", 1)
 	if manifest := manifestOf(disabled); manifest.BrowserFingerprint {
 		t.Fatal("显式关闭后不应启用浏览器指纹")
+	}
+	emptyDisabled := strings.Replace(source, "linkDomains:", "allowEmptyCatalog: false,\n  linkDomains:", 1)
+	if manifest := manifestOf(emptyDisabled); manifest.AllowEmptyCatalog {
+		t.Fatal("显式关闭后不应允许空分类")
 	}
 }
 

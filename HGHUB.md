@@ -45,6 +45,7 @@ HGHub 插件可以直接使用以下 `hg` 能力，不需要自己实现网络�
 
 默认请求会自动补 `Referer` 和 `Origin`；插件只需在跨站或特殊场景覆盖。
 HGHub 导入默认 `browserFingerprint: true`，插件可通过 `meta.browserFingerprint: false` 关闭。
+HGHub 导入默认 `allowEmptyCatalog: true`，空分类显示「这里还没有剧」并记录 `module.empty_catalog`；插件可通过 `meta.allowEmptyCatalog: false` 恢复严格报错。
 
 ## 与 core 的耦合点（移除时需回退）
 

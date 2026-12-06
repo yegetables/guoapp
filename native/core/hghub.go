@@ -39,6 +39,7 @@ type hgHubMeta struct {
 	BaseURL            string            `json:"baseUrl"`
 	LinkDomains        []string          `json:"linkDomains"`
 	AllowInsecureHTTP  bool              `json:"allowInsecureHttp"`
+	AllowEmptyCatalog  *bool             `json:"allowEmptyCatalog"`
 	BrowserFingerprint *bool             `json:"browserFingerprint"`
 	DefaultHeaders     map[string]string `json:"defaultHeaders"`
 }
@@ -79,6 +80,7 @@ func (engine *nativeEngine) convertHgHub(source string) (nativeModuleInfo, error
 	}
 	adult := meta.Mature
 	fingerprint := meta.BrowserFingerprint == nil || *meta.BrowserFingerprint
+	allowEmpty := meta.AllowEmptyCatalog == nil || *meta.AllowEmptyCatalog
 	description := strings.TrimSpace(meta.Description)
 	if description == "" {
 		description = "HGhub 导入：" + meta.Name
@@ -95,6 +97,7 @@ func (engine *nativeEngine) convertHgHub(source string) (nativeModuleInfo, error
 		HostSuffixes:       suffixes,
 		BaseURL:            baseURL,
 		Capabilities:       hgHubCapabilities(capabilities),
+		AllowEmptyCatalog:  allowEmpty,
 		BrowserFingerprint: fingerprint,
 	}
 	encoded, err := json.MarshalIndent(manifest, "", "  ")

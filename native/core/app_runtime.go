@@ -672,8 +672,13 @@ func (engine *nativeEngine) nativeCatalog(ctx context.Context, input nativeInput
 	if err != nil && len(items) == 0 {
 		return result, err
 	}
-	if len(items) == 0 && page == 1 && !allowEmptyCatalog {
-		return result, errors.New("站源暂未返回剧集，请稍后刷新")
+	if len(items) == 0 && page == 1 {
+		if !allowEmptyCatalog {
+			return result, errors.New("站源暂未返回剧集，请稍后刷新")
+		}
+		if d.diagnostics != nil {
+			d.recordDiagnostic(diagnosticEvent{Time: time.Now(), Level: "info", Event: "module.empty_catalog", Source: source, Message: "分类没有内容"})
+		}
 	}
 	if err != nil {
 		result.Warning = PublicError(err).Error()
