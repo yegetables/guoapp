@@ -928,37 +928,19 @@ function __guoappHgHub(host, meta, factory) {
     }
   }
 
-  const COVER_QUERY_KEYS = [
-    'auth_key', 'authkey', 'expires', 'expire', 'signature', 'sign', 'x-signature', 'x-expires',
-  ];
+  const COVER_QUERY_KEYS = ['auth_key', 'authkey'];
 
   const urlTools = {
     origin: currentOrigin,
     originOf: originOfAddress,
     absolute: absoluteUrl,
-    join: function (base, path) {
-      const left = String(base || '').replace(/\/+$/, '');
-      const right = String(path == null ? '' : path).replace(/^\/+/, '');
-      if (!left) return right;
-      if (!right) return left;
-      return left + '/' + right;
-    },
-    query: function (params) {
-      const encoded = queryString(params);
-      return encoded ? '?' + encoded : '';
-    },
     cleanQuery: stripQuery,
     validHost: validHost,
   };
 
   const textTools = {
-    clean: collapseTextValue,
     str: function (value) {
       return typeof value === 'string' && value.trim() ? value.trim() : null;
-    },
-    int: function (value, fallback) {
-      const parsed = parseInt(String(value == null ? '' : value).replace(/[^0-9-]/g, ''), 10);
-      return Number.isFinite(parsed) ? parsed : (Number.isFinite(fallback) ? fallback : 0);
     },
   };
 
@@ -970,22 +952,6 @@ function __guoappHgHub(host, meta, factory) {
     },
   };
 
-  const pagingTools = {
-    pageOf: function (cursor, fallback) {
-      const parsed = parseInt(String(cursor == null ? '' : cursor), 10);
-      return Number.isFinite(parsed) && parsed > 0 ? parsed : (fallback || 1);
-    },
-    nextPage: function (page) {
-      return Math.max(1, Number(page) || 1) + 1;
-    },
-  };
-
-  const errorTools = {
-    http: function (status) {
-      return new PluginError('UPSTREAM_ERROR', '页面暂时不可用（HTTP ' + status + '）');
-    },
-  };
-
   const hg = {
     PluginError: PluginError,
     codec: codec,
@@ -994,8 +960,6 @@ function __guoappHgHub(host, meta, factory) {
     url: urlTools,
     text: textTools,
     cover: coverTools,
-    paging: pagingTools,
-    errors: errorTools,
     storage: {
       get: function (key) {
         return Promise.resolve(storeGet(key)).then(function (value) {

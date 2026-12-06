@@ -652,7 +652,46 @@ func (p *jsProvider) allowedAddress(raw string) error {
 	return nil
 }
 
+func (p *jsProvider) defaultReferer() string {
+	base := strings.TrimSpace(p.module.manifest.BaseURL)
+	if base == "" && p.host != nil {
+		base = strings.TrimSpace(p.host.PreferredSite(p.module.manifest.ID))
+	}
+	return strings.TrimRight(base, "/")
+}
+
+func hasModuleHeader(headers map[string]string, name string) bool {
+	for key := range headers {
+		if strings.EqualFold(key, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *jsProvider) applyDefaultHeaders(request *jsFetchRequest) {
+	if request.Headers == nil {
+		request.Headers = map[string]string{}
+	}
+	if !hasModuleHeader(request.Headers, "User-Agent") && strings.TrimSpace(UserAgent) != "" {
+		request.Headers["User-Agent"] = UserAgent
+	}
+	base := p.defaultReferer()
+	if base == "" {
+		return
+	}
+	if !hasModuleHeader(request.Headers, "Referer") {
+		request.Headers["Referer"] = base + "/"
+	}
+	if strings.EqualFold(request.Method, http.MethodPost) && !hasModuleHeader(request.Headers, "Origin") {
+		request.Headers["Origin"] = base
+	}
+}
+
 func (p *jsProvider) fetchPlaylist(ctx context.Context, request jsPlaylistRequest) (jsPlaylist, error) {
+	if strings.TrimSpace(request.Referer) == "" {
+		request.Referer = p.defaultReferer()
+	}
 	media := jsMedia{Credentials: request.Credentials}.providerMedia()
 	playlist, address, err := p.host.FetchPlaylist(ctx, request.URL, request.Referer, media.Credentials)
 	return jsPlaylist{Playlist: playlist, URL: address, DurationMS: M3u8Duration(playlist).Milliseconds()}, err
@@ -661,6 +700,12 @@ func (p *jsProvider) fetchPlaylist(ctx context.Context, request jsPlaylistReques
 func (p *jsProvider) fetchText(ctx context.Context, request jsTextRequest) (jsTextResponse, error) {
 	if err := p.allowedAddress(request.URL); err != nil {
 		return jsTextResponse{}, err
+	}
+	if strings.TrimSpace(request.Referer) == "" {
+		request.Referer = p.defaultReferer()
+	}
+	if strings.TrimSpace(request.UserAgent) == "" {
+		request.UserAgent = UserAgent
 	}
 	var mirrors []string
 	for _, mirror := range request.Mirrors {
@@ -677,6 +722,7 @@ func (p *jsProvider) fetch(ctx context.Context, request jsFetchRequest, body []b
 	if err := p.allowedAddress(request.URL); err != nil {
 		return HTTPResponse{}, err
 	}
+	p.applyDefaultHeaders(&request)
 	address, _ := url.Parse(request.URL)
 	p.applyCookies(&request, address)
 	if request.Background {

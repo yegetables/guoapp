@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	hgHubAdapterVersion = "9"
+	hgHubAdapterVersion = "10"
 	hgHubSourceFolder   = "hghub-sources"
 )
 

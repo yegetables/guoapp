@@ -34,12 +34,9 @@ HGHub 插件可以直接使用以下 `hg` 能力，不需要自己实现网络�
 
 | API | 作用 |
 | --- | --- |
-| `hg.url.origin()` / `absolute()` / `originOf()` / `join()` / `query()` | 当前线路和 URL 处理 |
-| `hg.url.validHost()` | 域名合法性校验（拒绝内网后缀、字面 IP、非法 label） |
-| `hg.text.clean()` / `str()` / `int()` | 文本清洗与类型转换 |
-| `hg.cover.clean()` | 封面绝对地址与过期签名参数清理 |
-| `hg.paging.pageOf()` / `nextPage()` | 页码游标处理 |
-| `hg.errors.http(status)` | 标准 HTTP 错误 |
+| `hg.url.origin()` / `absolute()` / `originOf()` / `cleanQuery()` / `validHost()` | 当前线路、URL 处理、域名合法性校验 |
+| `hg.text.str()` | 字符串清洗，空值返回 null |
+| `hg.cover.clean()` | 封面绝对地址与 `auth_key` 清理 |
 | `hg.endpoints.candidates` | 返回 `{fixed, hosts}`，由 App 探测、排序、缓存和失败切换 |
 | `hg.endpoints.list` | 兼容旧插件，直接返回有序线路 |
 

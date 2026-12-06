@@ -807,11 +807,9 @@ function api(path) {
 | `hg.storage.delete/keys/clear` | `host.cacheKeys/cacheClear`，`delete` 同 `remove` |
 | `hg.crypto.randomUUID` | `host.randomBytes` |
 | `hg.html.parse` + `first/select/find/text/attr` | `host.parseHtml` 的树 + 适配层里的简易选择器（标签/id/class/属性、空格与 `>` 组合、逗号分组） |
-| `hg.url.origin/absolute/originOf/join/query/cleanQuery/validHost` | 当前线路、URL 拼接、域名合法性校验 |
-| `hg.text.clean/str/int` | 文本清洗与类型转换 |
-| `hg.cover.clean` | 封面绝对地址与过期签名参数清理 |
-| `hg.paging.pageOf/nextPage` | 页码游标处理 |
-| `hg.errors.http` | 标准 HTTP 错误 |
+| `hg.url.origin/absolute/originOf/cleanQuery/validHost` | 当前线路、URL 处理、域名合法性校验 |
+| `hg.text.str` | 字符串清洗 |
+| `hg.cover.clean` | 封面绝对地址与 `auth_key` 清理 |
 | `hg.endpoint.current` | 线路列表中的当前线路；插件提供 `endpoints.list` 或 `endpoints.candidates`（`fixed` / `hosts` / `probe`），适配层负责探测、可用优先排序、10 分钟缓存和失败切换；没有线路能力时回退 `preferredSite()` |
 | `hg.PluginError` | 保留 code 的 Error |
 

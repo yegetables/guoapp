@@ -35,6 +35,8 @@ func (host *moduleTestHost) ResolveRedirect(ctx context.Context, raw string) (st
 
 func (host *moduleTestHost) LoadState(name string) ([]byte, error) { return host.state[name], nil }
 
+func (host *moduleTestHost) PreferredSite(string) string { return "" }
+
 func (host *moduleTestHost) SaveState(name string, data []byte) error {
 	host.state[name] = data
 	return nil
@@ -159,6 +161,38 @@ module.exports = {
 	}
 	if _, ok := providerAs[Searcher](p); ok {
 		t.Fatal("undeclared search capability is exposed")
+	}
+}
+
+func TestModuleFetchAddsDefaultHeaders(t *testing.T) {
+	directory := writeTestModule(t, `{"id":"headertest","name":"请求头测试","runtime":"js","api":1,"adult":false,"baseUrl":"https://site.example.invalid"}`, `
+module.exports = {
+  categories() {
+    host.fetch({ method: "POST", url: "https://api.example.invalid/x", body: "x" });
+    return [{ id: "ok", name: "" }];
+  },
+};`)
+	module, err := readModule(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := &moduleTestHost{state: map[string][]byte{}}
+	p := module.provider(host)
+	if _, err := p.Categories(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	if len(host.requests) != 1 {
+		t.Fatalf("requests = %d", len(host.requests))
+	}
+	header := host.requests[0].Header
+	if header["Referer"] != "https://site.example.invalid/" {
+		t.Fatalf("Referer = %q", header["Referer"])
+	}
+	if header["Origin"] != "https://site.example.invalid" {
+		t.Fatalf("Origin = %q", header["Origin"])
+	}
+	if header["User-Agent"] != UserAgent {
+		t.Fatalf("User-Agent = %q", header["User-Agent"])
 	}
 }
 

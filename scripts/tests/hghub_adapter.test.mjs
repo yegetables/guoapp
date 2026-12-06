@@ -99,25 +99,21 @@ assert.equal(captured.url.validHost('localhost'), false);
 assert.equal(captured.url.validHost('192.168.1.10'), false);
 assert.equal(captured.url.validHost('bad_host'), false);
 assert.equal(captured.url.originOf('https://A.Example.com/x'), 'https://a.example.com');
-assert.equal(captured.url.join('https://a.example.com/', '/x'), 'https://a.example.com/x');
-assert.equal(captured.url.query({ a: 1, b: 'x y' }), '?a=1&b=x%20y');
 assert.equal(
   captured.url.cleanQuery('https://a.example.com/x?auth_key=1&keep=2', ['auth_key']),
   'https://a.example.com/x?keep=2',
 );
-assert.equal(captured.text.clean('  a\n b  '), 'a b');
 assert.equal(captured.text.str('  '), null);
 assert.equal(captured.text.str(' x '), 'x');
-assert.equal(captured.text.int('12px'), 12);
-assert.equal(captured.text.int('', 7), 7);
 assert.equal(
   captured.cover.clean('https://a.example.com/c.jpg?auth_key=1&x=2'),
   'https://a.example.com/c.jpg?x=2',
 );
+assert.equal(
+  captured.cover.clean('https://a.example.com/c.jpg?expires=2'),
+  'https://a.example.com/c.jpg?expires=2',
+);
 assert.equal(captured.cover.clean('/c.jpg?auth_key=1'), 'https://main.example.com/c.jpg');
-assert.equal(captured.paging.pageOf('3'), 3);
-assert.equal(captured.paging.pageOf('0', 5), 5);
-assert.equal(captured.paging.nextPage(3), 4);
 
 const first = await module.catalogPage(1, 'all');
 assert.equal(first.items.length, 1);
