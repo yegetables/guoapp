@@ -1,7 +1,7 @@
 # guoapp 交接记录（青禾学堂外壳版）
 
 > 最后更新：2026-12-06
-> 代码状态：`main`（上游基线 `6e7ee56`），fork 提交：青禾学堂外壳、HGHub 运行时、内置 MCP、域名/指纹/线路放宽
+> 代码状态：`main`（上游基线 `6e7ee56`），fork 提交：青禾学堂外壳、HPP 运行时、内置 MCP、域名/指纹/线路放宽
 > 版本：`2.0.7+120`
 > 工具链：Flutter 3.47.9 / Dart 3.13.7 / Gradle 9.3.1 / AGP 9.1.0 / JDK 17（Gradle daemon 使用 JBR 25）
 > 参考项目（**只读，不在本机保留**）：[qinghe-xuetang](https://github.com/yegetables/qinghe-xuetang)
@@ -53,7 +53,7 @@
 ### 2.1 Git 状态
 
 - 分支：`main`
-- 上游基线：`674ebe7`（Xanerix/guoapp，`2.0.7+119` 之后的 7 个提交），fork 提交依次为青禾学堂外壳、HGHub 运行时、MCP、杂项与版本
+- 上游基线：`674ebe7`（Xanerix/guoapp，`2.0.7+119` 之后的 7 个提交），fork 提交依次为青禾学堂外壳、HPP 运行时、MCP、杂项与版本
 - 本 fork 的核心改动已提交并推送到 `origin`：`git@github.com:yegetables/guoapp.git`
 - `android/key.properties` 是 gitignored，不会出现在 `git status`，通过硬链接指向 secrets
 - 如果 `git status` 里出现未提交改动，先问用户是不是正在改，不要直接 revert
@@ -730,7 +730,7 @@ curl -s http://192.168.6.99:8739/mcp \
 | `module_debug` | 直接调用站源能力（categories/catalog/search/detail/playback/cover），返回结果和本次请求的追踪事件 |
 | `module_logs` | 按站源过滤模块事件（请求、插件日志、封面失败） |
 | `module_hosts` | 查看模块已发现的访问域名与当前线路，`clear` 清空记录 |
-| `module_import_plugin` | 把 HGHub/HPP 插件转换为本地模块并安装 |
+| `module_import_plugin` | 把 HPP 插件转换为本地模块并安装 |
 | `module_validate` | 校验模块包（url / zip_base64 / manifest+script），返回 token |
 | `module_save` | 安装或更新模块，默认安装后启用站源 |
 | `module_remove` | 卸载模块 |
@@ -773,48 +773,48 @@ function api(path) {
 
 ---
 
-## 16. HGhub 插件导入（HPP 1.0）
+## 16. HPP 插件导入（HPP 1.0）
 
 外部插件仓库：<https://github.com/brady2037/hghub-plugin>、<https://github.com/CoderL98/hghub-plugins>。
 
 ### 16.1 入口与流程
 
-- `模块 › 手动 › 导入 HGhub 插件`，粘贴订阅清单（`manifest.json`）或单个 `.js` 地址
+- `模块 › 手动 › 导入 HPP 插件`，粘贴订阅清单（`manifest.json`）或单个 `.js` 地址
 - 订阅清单格式：`{name, description, plugins:[{id,name,version,url}]}`，相对地址按清单 URL 解析
-- 转换在 Go core 完成（action `convertHgHub`），产物是普通 guoapp 模块（zip：`manifest.json` + `main.js`），走现有 `prepareModule`/`installModule` 流程
+- 转换在 Go core 完成（action `convertHpp`），产物是普通 guoapp 模块（zip：`manifest.json` + `main.js`），走现有 `prepareModule`/`installModule` 流程
 - 也可以用 MCP 的 `module_import_plugin {url|source}` 远程导入并立刻验证
 
 ### 16.2 转换规则
 
 - ESM → CommonJS：`export const meta` → `const __meta`，`export default` → `const __factory`；出现其它 `import`/`export` 直接拒绝
 - meta 由 goja 执行后取出（不写自定义解析器），能力键由 `__factory(stub)` 的返回值判断
-- 模块 id：`hghub-` + 规范化后的插件 id（小写、非法字符转 `-`、最长 32）
+- 模块 id：`hpp-` + 规范化后的插件 id（小写、非法字符转 `-`、最长 32）
 - hosts：`meta.linkDomains` + 源码里的 URL 字面量；`linkDomains` 同时写进 `hostSuffixes`，为将来的线路发现预留
-- 生成的 `main.js` = `hghub_adapter.js` + 改写后的插件源码 + `module.exports = __guoappHgHub(host, __meta, __factory)`
+- 生成的 `main.js` = `hpp_adapter.js` + 改写后的插件源码 + `module.exports = __guoappHpp(host, __meta, __factory)`
 
-### 16.3 适配层（`native/core/hghub_adapter.js`）
+### 16.3 适配层（`native/core/hpp_adapter.js`）
 
 | HPP | guoapp host |
 |---|---|
-| `hg.http.fetch` | `host.fetch`（默认头取 `meta.defaultHeaders`，支持 query/responseType json） |
-| `hg.storage.get/set/remove`（含 ttlSec） | `host.cacheGet/cacheSet` |
-| `hg.codec` | `host.utf8Encode/hexEncode/base64Encode` 等 |
-| `hg.crypto.digest` | 新增 `host.digest` |
-| `hg.crypto.hmac` | 新增 `host.hmac`（md5/sha1/sha256/sha512） |
-| `hg.crypto.aesEncrypt/aesDecrypt` | 新增 `host.aesEncrypt/aesDecrypt`（cbc/ecb/ctr/gcm，pkcs7/none） |
-| `hg.crypto.randomBytes` | `host.randomBytes` |
-| `hg.log.debug/info/warn/error` | 内部 `log()`，带级别前缀写入诊断日志 |
-| `hg.storage.delete/keys/clear` | `host.cacheKeys/cacheClear`，`delete` 同 `remove` |
-| `hg.crypto.randomUUID` | `host.randomBytes` |
-| `hg.html.parse` + `first/select/find/text/attr` | `host.parseHtml` 的树 + 适配层里的简易选择器（标签/id/class/属性、空格与 `>` 组合、逗号分组） |
-| `hg.url.origin/absolute/originOf/cleanQuery/validHost` | 当前线路、URL 处理、域名合法性校验 |
-| `hg.text.str` | 字符串清洗 |
-| `hg.cover.clean` | 封面绝对地址与 `auth_key` 清理 |
-| `hg.endpoint.current` | 线路列表中的当前线路；插件提供 `endpoints.list` 或 `endpoints.candidates`（`fixed` / `hosts` / `probe`），适配层负责探测、可用优先排序、10 分钟缓存和失败切换；没有线路能力时回退 `preferredSite()` |
-| `hg.PluginError` | 保留 code 的 Error |
+| `host.http.fetch` | `host.fetch`（默认头取 `meta.defaultHeaders`，支持 query/responseType json） |
+| `host.storage.get/set/remove`（含 ttlSec） | `host.cacheGet/cacheSet` |
+| `host.codec` | `host.utf8Encode/hexEncode/base64Encode` 等 |
+| `host.crypto.digest` | 新增 `host.digest` |
+| `host.crypto.hmac` | 新增 `host.hmac`（md5/sha1/sha256/sha512） |
+| `host.crypto.aesEncrypt/aesDecrypt` | 新增 `host.aesEncrypt/aesDecrypt`（cbc/ecb/ctr/gcm，pkcs7/none） |
+| `host.crypto.randomBytes` | `host.randomBytes` |
+| `host.log.debug/info/warn/error` | 内部 `log()`，带级别前缀写入诊断日志 |
+| `host.storage.delete/keys/clear` | `host.cacheKeys/cacheClear`，`delete` 同 `remove` |
+| `host.crypto.randomUUID` | `host.randomBytes` |
+| `host.html.parse` + `first/select/find/text/attr` | `host.parseHtml` 的树 + 适配层里的简易选择器（标签/id/class/属性、空格与 `>` 组合、逗号分组） |
+| `host.url.origin/absolute/originOf/cleanQuery/validHost` | 当前线路、URL 处理、域名合法性校验 |
+| `host.text.str` | 字符串清洗 |
+| `host.cover.clean` | 封面绝对地址与 `auth_key` 清理 |
+| `host.endpoint.current` | 线路列表中的当前线路；插件提供 `endpoints.list` 或 `endpoints.candidates`（`fixed` / `hosts` / `probe`），适配层负责探测、可用优先排序、10 分钟缓存和失败切换；没有线路能力时回退 `preferredSite()` |
+| `host.PluginError` | 保留 code 的 Error |
 
 默认请求会自动补 `Referer` 和 `Origin`，插件可显式覆盖。
-HGHub 导入默认 `browserFingerprint: true`、`allowEmptyCatalog: true`，插件可通过同名 `meta` 字段关闭。
+HPP 导入默认 `browserFingerprint: true`、`allowEmptyCatalog: true`，插件可通过同名 `meta` 字段关闭。
 
 能力映射：`catalog.getCategories/list` → `categories/catalogPage`，`search.search` → `search`，`media.getDetail` → `detail`，`media.resolvePlayback` → `resolveMedia`。分页游标按 `page → next` 缓存在适配层实例里。
 
@@ -826,7 +826,7 @@ HGHub 导入默认 `browserFingerprint: true`、`allowEmptyCatalog: true`，插�
 - **访问限制**：模块抓取不再校验 `manifest.hosts`，镜像、发布页、CDN 自动放行；播放凭证仍只按清单声明域名和 `mediaAuthPaths` 附加。
 - **UI**：模块详情展示「已发现域名」和当前线路，可清除记录；不再有「允许访问新域名」开关。
 - **MCP**：`module_hosts` 返回已发现域名和当前线路，不再提供 allow/global 参数。
-- **浏览器指纹**：HGHub 默认走 Chrome 指纹，覆盖模块所有域名和 GET/POST/HEAD；原生模块遇到 Cloudflare 403/503 自动切指纹重试一次，成功后记住 source+host。
+- **浏览器指纹**：HPP 默认走 Chrome 指纹，覆盖模块所有域名和 GET/POST/HEAD；原生模块遇到 Cloudflare 403/503 自动切指纹重试一次，成功后记住 source+host。
 - **线路**：适配层优先询问 `endpoints.candidates`，按可用性排序并缓存 10 分钟；当前线路网络失败或 5xx 时自动切下一条。`preferredSite` 只作为没有线路能力时的兜底。
 - **日志**：`module.host`、`module.loaded`、`module.empty_catalog`、`network.browser_request`、`module.fingerprint`、`endpoint` / `endpoint switch`。
 
@@ -854,9 +854,9 @@ HGHub 导入默认 `browserFingerprint: true`、`allowEmptyCatalog: true`，插�
 
 ### 16.8 适配层自动升级
 
-- 导入时 `convertHgHub` 把插件原始源码以 `source.js` 写进安装包，`installModule` 取出后存到 `<dataDir>/hghub-sources/<模块id>.js`，同时写 `<模块id>.version`
-- 启动时 `upgradeHgHubModules` 比对版本：`version` 与 `hgHubAdapterVersion` 不一致就重新 `convertHgHub` + `installModule`，并清掉该源分类/目录缓存
-- 改适配层后把 `hgHubAdapterVersion` 加一，已安装插件下次启动自动更新
+- 导入时 `convertHpp` 把插件原始源码以 `source.js` 写进安装包，`installModule` 取出后存到 `<dataDir>/hpp-sources/<模块id>.js`，同时写 `<模块id>.version`
+- 启动时 `upgradeHppModules` 比对版本：`version` 与 `hppAdapterVersion` 不一致就重新 `convertHpp` + `installModule`，并清掉该源分类/目录缓存
+- 改适配层后把 `hppAdapterVersion` 加一，已安装插件下次启动自动更新
 - 早期导入的模块没有 `source.js`，需要手动重新导入一次才会纳入自动升级
 
 ### 16.9 插件运行时全局对象
@@ -873,11 +873,11 @@ HGHub 导入默认 `browserFingerprint: true`、`allowEmptyCatalog: true`，插�
 
 ### 16.11 插件兼容细节
 
-- `hg.storage.*` 统一返回 Promise（缺失键 resolve 为 `undefined`），兼容 `.catch/.then` 写法
+- `host.storage.*` 统一返回 Promise（缺失键 resolve 为 `undefined`），兼容 `.catch/.then` 写法
 - 调用上下文 `ctx.signal` 是带 `aborted` 只读属性的对象，值来自当前调用的取消状态
 - 分集 `videoUrl` 编码为 `播放列表id::分集id`，`resolveMedia` 再拆开并把 `playlistId` 传给插件
 - 没有 `catalog` 但提供 `home.getSections` 的插件，用首页内容填充“全部”
 
 ## 17. 插件侧适配与记录
 
-站点适配优先改插件（本地增强版存于 `~/Work/guoapp-plugins/`），每次改动记录在该目录的 `CHANGELOG.md`；可下沉到 App 适配层的候选同步到 `HGHUB.md`。
+站点适配优先改插件（本地增强版存于 `~/Work/guoapp-plugins/`），每次改动记录在该目录的 `CHANGELOG.md`；可下沉到 App 适配层的候选同步到 `HPP.md`。

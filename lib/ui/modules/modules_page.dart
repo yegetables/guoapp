@@ -16,8 +16,8 @@ import '../../source_account.dart';
 import '../../source_modules.dart';
 import '../app_scope.dart';
 import '../settings/settings_rows.dart';
-import '../../hghub/hghub_import.dart';
-import 'hghub_import_dialog.dart';
+import '../../hpp/hpp_import.dart';
+import 'hpp_import_dialog.dart';
 import 'lan_transfer_dialog.dart';
 import 'module_install.dart';
 import '../settings/source_account_view.dart';
@@ -255,8 +255,8 @@ class _ModulesPageState extends State<ModulesPage>
       builder: (_) => const _AddressDialog(),
     );
     if (address == null || address.isEmpty) return;
-    if (HgHubImporter.looksLikePlugin(address)) {
-      await _installHgHub(initial: address);
+    if (HppImporter.looksLikePlugin(address)) {
+      await _installHpp(initial: address);
       return;
     }
     await _run(
@@ -264,8 +264,8 @@ class _ModulesPageState extends State<ModulesPage>
     );
   }
 
-  Future<void> _installHgHub({String initial = ''}) async {
-    final plugins = await showHgHubImportDialog(context, initial: initial);
+  Future<void> _installHpp({String initial = ''}) async {
+    final plugins = await showHppImportDialog(context, initial: initial);
     if (plugins == null || plugins.isEmpty || !mounted) return;
     await _run(() async {
       final failures = <String>[];
@@ -273,8 +273,8 @@ class _ModulesPageState extends State<ModulesPage>
       for (final plugin in plugins) {
         final label = plugin.name.isEmpty ? plugin.url : plugin.name;
         try {
-          final source = await HgHubImporter.source(plugin.url);
-          final module = await _repository.convertHgHub(source);
+          final source = await HppImporter.source(plugin.url);
+          final module = await _repository.convertHpp(source);
           final warning = await applyModuleInstall(_repository, _store, module);
           imported++;
           if (warning != null) failures.add(warning);
@@ -283,7 +283,7 @@ class _ModulesPageState extends State<ModulesPage>
         }
       }
       if (failures.isEmpty) {
-        _show(tr('已导入 {0} 个 HGhub 插件', ['$imported']));
+        _show(tr('已导入 {0} 个 HPP 插件', ['$imported']));
       } else {
         _show(
           tr('已导入 {0} 个，失败 {1} 个：{2}', [
@@ -595,7 +595,7 @@ class _ModulesPageState extends State<ModulesPage>
             title: tr('导入第三方插件'),
             subtitle: tr('粘贴插件订阅清单或单个 .js 地址，转换成本地模块'),
             enabled: enabled,
-            onTap: enabled ? _installHgHub : null,
+            onTap: enabled ? _installHpp : null,
           ),
         ],
       ),

@@ -10,14 +10,14 @@ import (
 	"testing"
 )
 
-func TestHgHubModuleIDAndHosts(t *testing.T) {
-	if got := hgHubModuleID("hghub.huangguo", ""); got != "hghub-huangguo" {
+func TestHppModuleIDAndHosts(t *testing.T) {
+	if got := hppModuleID("hpp.huangguo", ""); got != "hpp-huangguo" {
 		t.Fatalf("module id = %q", got)
 	}
-	if got := hgHubModuleID("", "4k-av"); got != "hghub-4k-av" {
+	if got := hppModuleID("", "4k-av"); got != "hpp-4k-av" {
 		t.Fatalf("module id from name = %q", got)
 	}
-	hosts, suffixes := hgHubHosts(
+	hosts, suffixes := hppHosts(
 		`const SITE = "https://c.xpgtv.net"; const IMG = "http://pic.example.com/a.jpg";`,
 		[]string{"xpgcom.com", "*.example.org"},
 	)
@@ -34,7 +34,7 @@ func TestHgHubModuleIDAndHosts(t *testing.T) {
 
 const hgTestPlugin = `
 export const meta = {
-  id: 'hghub.test',
+  id: 'hpp.test',
   name: '测试源',
   version: '1.0.0',
   protocol: 1,
@@ -43,7 +43,7 @@ export const meta = {
   defaultHeaders: { 'User-Agent': 'HG-Test' },
 };
 
-export default function (hg) {
+export default function (host) {
   async function hops(value, count) {
     let current = value;
     for (let index = 0; index < count; index++) current = await Promise.resolve(current);
@@ -58,7 +58,7 @@ export default function (hg) {
     catalog: {
       async getCategories() { return [{ id: 'movie', label: '电影' }]; },
       async list(params, ctx) {
-        const data = await hops(check(await hg.http.fetch({
+        const data = await hops(check(await host.http.fetch({
           url: 'https://api.example.com/list',
           method: 'POST',
           body: { json: { page: params.cursor || '1' } },
@@ -74,8 +74,8 @@ export default function (hg) {
     },
     search: {
       async search(params) {
-        const html = (await hg.http.fetch({ url: 'https://api.example.com/html' }).catch(error => { throw error; })).data;
-        const doc = hg.html.parse(html);
+        const html = (await host.http.fetch({ url: 'https://api.example.com/html' }).catch(error => { throw error; })).data;
+        const doc = host.html.parse(html);
         const page = doc.first('#nav .page');
         const rows = doc.select('li.item');
         const first = rows[0];
@@ -187,20 +187,20 @@ func (host *hgTestHost) FinishMedia(_ context.Context, media ProviderMedia, _ st
 	return media, nil
 }
 
-func TestUpgradeHgHubSource(t *testing.T) {
+func TestUpgradeHppSource(t *testing.T) {
 	engine := &nativeEngine{
 		downloader:     &Downloader{cfg: Config{dataDir: t.TempDir()}, providerHosts: map[string]string{}},
 		directory:      t.TempDir(),
 		cacheDirectory: t.TempDir(),
 	}
-	info, err := engine.convertHgHub(hgTestPlugin)
+	info, err := engine.convertHpp(hgTestPlugin)
 	if err != nil {
 		t.Fatalf("convert: %v", err)
 	}
 	if _, err := engine.installModule(info.Token); err != nil {
 		t.Fatalf("install: %v", err)
 	}
-	sourcePath := filepath.Join(engine.hgHubSourceDirectory(), info.ID+".js")
+	sourcePath := filepath.Join(engine.hppSourceDirectory(), info.ID+".js")
 	if _, err := os.Stat(sourcePath); err != nil {
 		t.Fatalf("插件源码未保存: %v", err)
 	}
@@ -208,40 +208,38 @@ func TestUpgradeHgHubSource(t *testing.T) {
 	if err := os.WriteFile(mainPath, []byte("// stale"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	versionPath := filepath.Join(engine.hgHubSourceDirectory(), info.ID+".version")
+	versionPath := filepath.Join(engine.hppSourceDirectory(), info.ID+".version")
 	if err := os.WriteFile(versionPath, []byte("0"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	engine.upgradeHgHubModules()
+	engine.upgradeHppModules()
 	body, err := os.ReadFile(mainPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(body), "__guoappHgHub") {
+	if !strings.Contains(string(body), "__guoappHpp") {
 		t.Fatal("模块未按新适配层重新生成")
 	}
 	version, err := os.ReadFile(versionPath)
-	if err != nil || strings.TrimSpace(string(version)) != hgHubAdapterVersion {
+	if err != nil || strings.TrimSpace(string(version)) != hppAdapterVersion {
 		t.Fatalf("适配层版本未更新: %q, %v", version, err)
 	}
 }
 
-func TestConvertHgHubFingerprintAndHelpers(t *testing.T) {
+func TestConvertHppFingerprintAndHelpers(t *testing.T) {
 	source := `
 export const meta = {
-  id: 'hghub.helper',
+  id: 'hpp.helper',
   name: '助手',
   version: '1.0.0',
   protocol: 1,
   kind: 'source',
   linkDomains: ['helper.example.com'],
 };
-export default function (hg) {
-  const clean = hg.text.clean;
-  const absolute = hg.url.absolute;
-  const cover = hg.cover.clean;
-  const pageOf = hg.paging.pageOf;
-  const httpError = hg.errors.http;
+export default function (host) {
+  const clean = host.text.str;
+  const absolute = host.url.absolute;
+  const cover = host.cover.clean;
   return {
     catalog: {
       getCategories() { return []; },
@@ -255,7 +253,7 @@ export default function (hg) {
 		cacheDirectory: t.TempDir(),
 	}
 	manifestOf := func(text string) ModuleManifest {
-		info, err := engine.convertHgHub(text)
+		info, err := engine.convertHpp(text)
 		if err != nil {
 			t.Fatalf("convert: %v", err)
 		}
@@ -274,10 +272,10 @@ export default function (hg) {
 		return parsed
 	}
 	if manifest := manifestOf(source); !manifest.BrowserFingerprint {
-		t.Fatal("HGHub 默认应启用浏览器指纹")
+		t.Fatal("HPP 默认应启用浏览器指纹")
 	}
 	if manifest := manifestOf(source); !manifest.AllowEmptyCatalog {
-		t.Fatal("HGHub 默认应允许空分类")
+		t.Fatal("HPP 默认应允许空分类")
 	}
 	disabled := strings.Replace(source, "linkDomains:", "browserFingerprint: false,\n  linkDomains:", 1)
 	if manifest := manifestOf(disabled); manifest.BrowserFingerprint {
@@ -303,16 +301,16 @@ func TestFirstURLOrigin(t *testing.T) {
 	}
 }
 
-func TestConvertHgHubEndToEnd(t *testing.T) {
+func TestConvertHppEndToEnd(t *testing.T) {
 	engine := &nativeEngine{
 		downloader:     &Downloader{cfg: Config{dataDir: t.TempDir()}},
 		cacheDirectory: t.TempDir(),
 	}
-	info, err := engine.convertHgHub(hgTestPlugin)
+	info, err := engine.convertHpp(hgTestPlugin)
 	if err != nil {
 		t.Fatalf("convert: %v", err)
 	}
-	if info.ID != "hghub-test" || info.Version != "1.0.0" {
+	if info.ID != "hpp-test" || info.Version != "1.0.0" {
 		t.Fatalf("info = %+v", info)
 	}
 	raw, err := os.ReadFile(filepath.Join(engine.cacheDirectory, modulePackageFolder, info.Token+".zip"))
@@ -408,7 +406,7 @@ func TestConvertHgHubEndToEnd(t *testing.T) {
 
 func hostDramaID(source, sourceID string) string { return ProviderDramaID(source, sourceID) }
 
-func TestConvertHgHubRejectsUnsupported(t *testing.T) {
+func TestConvertHppRejectsUnsupported(t *testing.T) {
 	engine := &nativeEngine{downloader: &Downloader{cfg: Config{dataDir: t.TempDir()}}, cacheDirectory: t.TempDir()}
 	cases := map[string]string{
 		"import":   `import x from "y"; export const meta = {}; export default function(){}`,
@@ -416,7 +414,7 @@ func TestConvertHgHubRejectsUnsupported(t *testing.T) {
 		"protocol": `export const meta = {id:"a",name:"a",version:"1.0.0",protocol:2,kind:"source"}; export default function(){return {};}`,
 	}
 	for name, source := range cases {
-		if _, err := engine.convertHgHub(source); err == nil {
+		if _, err := engine.convertHpp(source); err == nil {
 			t.Fatalf("%s 应当被拒绝", name)
 		}
 	}

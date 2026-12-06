@@ -5,10 +5,10 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const source = fs.readFileSync(path.join(root, 'native', 'core', 'hghub_adapter.js'), 'utf8');
+const source = fs.readFileSync(path.join(root, 'native', 'core', 'hpp_adapter.js'), 'utf8');
 const context = { console, URL, URLSearchParams };
 vm.createContext(context);
-const adapterFactory = vm.runInNewContext(`${source}\n;__guoappHgHub`, context);
+const adapterFactory = vm.runInNewContext(`${source}\n;__guoappHpp`, context);
 
 const cache = new Map();
 const calls = [];
@@ -16,7 +16,7 @@ let failFirstList = false;
 let captured = null;
 
 const host = {
-  source: 'hghub-test',
+  source: 'hpp-test',
   log: () => {},
   cacheGet: (key) => (cache.has(key) ? cache.get(key) : null),
   cacheSet: (key, value) => {
@@ -53,7 +53,7 @@ const host = {
     return { status: 200, url, headers: {}, body: '{}' };
   },
   parseHtml: () => ({ tag: '#document', children: [] }),
-  dramaId: (id) => `hghub-test:${id}`,
+  dramaId: (id) => `hpp-test:${id}`,
   requestHost: () => true,
   preferredSite: () => '',
   rememberSite: () => {},
@@ -61,7 +61,7 @@ const host = {
 };
 
 const meta = {
-  id: 'hghub-test',
+  id: 'hpp-test',
   name: '测试',
   version: '1.0.0',
   baseUrl: 'https://main.example.com',
@@ -69,8 +69,8 @@ const meta = {
   linkDomains: [],
 };
 
-const module = adapterFactory(host, meta, (hg) => {
-  captured = hg;
+const module = adapterFactory(host, meta, (hostApi) => {
+  captured = hostApi;
   return {
     endpoints: {
       candidates: () => ({
@@ -82,8 +82,8 @@ const module = adapterFactory(host, meta, (hg) => {
     catalog: {
       getCategories: () => [{ id: 'all', label: '全部' }],
       list: async () => {
-        const response = await hg.http.fetch({
-          url: `${hg.endpoint.current.url}/list`,
+        const response = await hostApi.http.fetch({
+          url: `${hostApi.endpoint.current.url}/list`,
           responseType: 'json',
         });
         return response.data;
@@ -93,7 +93,7 @@ const module = adapterFactory(host, meta, (hg) => {
 });
 
 await module.categories();
-assert.ok(captured, 'factory 应收到 hg');
+assert.ok(captured, 'factory 应收到 host');
 assert.equal(captured.url.validHost('a.example.com'), true);
 assert.equal(captured.url.validHost('localhost'), false);
 assert.equal(captured.url.validHost('192.168.1.10'), false);
@@ -137,4 +137,4 @@ assert.equal(rotated.items.length, 1);
 assert.equal(captured.endpoint.current.url, 'https://main.example.com');
 assert.equal(rotated.items[0].cover, 'https://main.example.com/m.jpg');
 
-console.log('hghub adapter tests passed');
+console.log('hpp adapter tests passed');

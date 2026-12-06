@@ -3,32 +3,32 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../app_language.dart';
-import '../../hghub/hghub_import.dart';
+import '../../hpp/hpp_import.dart';
 import '../widgets/focus_ring.dart';
 import '../widgets/form_text_field.dart';
 
-Future<List<HgHubPluginRef>?> showHgHubImportDialog(
+Future<List<HppPluginRef>?> showHppImportDialog(
   BuildContext context, {
   String initial = '',
-}) => showDialog<List<HgHubPluginRef>>(
+}) => showDialog<List<HppPluginRef>>(
   context: context,
-  builder: (_) => _HgHubImportDialog(initial: initial),
+  builder: (_) => _HppImportDialog(initial: initial),
 );
 
-class _HgHubImportDialog extends StatefulWidget {
-  const _HgHubImportDialog({required this.initial});
+class _HppImportDialog extends StatefulWidget {
+  const _HppImportDialog({required this.initial});
 
   final String initial;
 
   @override
-  State<_HgHubImportDialog> createState() => _HgHubImportDialogState();
+  State<_HppImportDialog> createState() => _HppImportDialogState();
 }
 
-class _HgHubImportDialogState extends State<_HgHubImportDialog> {
+class _HppImportDialogState extends State<_HppImportDialog> {
   late final _address = TextEditingController(text: widget.initial);
   var _busy = false;
   var _error = '';
-  List<HgHubPluginRef>? _plugins;
+  List<HppPluginRef>? _plugins;
   var _selected = <String>{};
 
   @override
@@ -45,10 +45,10 @@ class _HgHubImportDialogState extends State<_HgHubImportDialog> {
       _error = '';
     });
     try {
-      if (HgHubImporter.looksLikePlugin(address)) {
+      if (HppImporter.looksLikePlugin(address)) {
         if (!mounted) return;
         Navigator.pop(context, [
-          HgHubPluginRef(
+          HppPluginRef(
             id: address,
             name: address.split('/').last,
             version: '',
@@ -57,7 +57,7 @@ class _HgHubImportDialogState extends State<_HgHubImportDialog> {
         ]);
         return;
       }
-      final plugins = await HgHubImporter.subscription(address);
+      final plugins = await HppImporter.subscription(address);
       if (!mounted) return;
       setState(() {
         _plugins = plugins;

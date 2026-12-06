@@ -7,7 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import '../app_build.dart';
 import '../core_bridge.dart';
 import '../diary_service.dart';
-import '../hghub/hghub_import.dart';
+import '../hpp/hpp_import.dart';
 import '../local_store.dart';
 import '../models.dart';
 import '../source_modules.dart';
@@ -143,7 +143,7 @@ class McpTools {
       name: 'module_get',
       description: '读取已安装模块的 manifest.json 与 main.js 源码，便于本地修改后重新安装。',
       schema: _object({
-        'id': {'type': 'string', 'description': '模块 id，例如 hghub-demo'},
+        'id': {'type': 'string', 'description': '模块 id，例如 hpp-demo'},
         'include_script': {'type': 'boolean', 'default': true},
       }),
       run: _moduleGet,
@@ -250,7 +250,7 @@ class McpTools {
         'source': {'type': 'string'},
         'enabled': {'type': 'boolean', 'default': true},
       }),
-      run: _importHgHub,
+      run: _importHpp,
     ),
     McpTool(
       name: 'source_list',
@@ -741,7 +741,7 @@ class McpTools {
     return events;
   }
 
-  Future<Object?> _importHgHub(Map<String, Object?> arguments) async {
+  Future<Object?> _importHpp(Map<String, Object?> arguments) async {
     final url = _text(arguments, 'url');
     final source = _text(arguments, 'source');
     final enable = _flag(arguments, 'enabled');
@@ -749,13 +749,13 @@ class McpTools {
     if (source.isNotEmpty) {
       targets.add((label: url.isEmpty ? 'source' : url, source: source));
     } else if (url.isNotEmpty) {
-      if (HgHubImporter.looksLikePlugin(url)) {
-        targets.add((label: url, source: await HgHubImporter.source(url)));
+      if (HppImporter.looksLikePlugin(url)) {
+        targets.add((label: url, source: await HppImporter.source(url)));
       } else {
-        for (final ref in await HgHubImporter.subscription(url)) {
+        for (final ref in await HppImporter.subscription(url)) {
           targets.add((
             label: ref.name.isEmpty ? ref.url : ref.name,
-            source: await HgHubImporter.source(ref.url),
+            source: await HppImporter.source(ref.url),
           ));
         }
       }
@@ -766,7 +766,7 @@ class McpTools {
     final failed = <Map<String, Object?>>[];
     for (final target in targets) {
       try {
-        final prepared = await repository.convertHgHub(target.source);
+        final prepared = await repository.convertHpp(target.source);
         final id = await repository.installModule(prepared.token);
         var enabled = store.sourceEnabled(id);
         if (enable) {

@@ -12,14 +12,15 @@
 - 隐藏「允许访问新域名」开关；模块访问域名、版本、声明域名与能力写入诊断日志。
 - 模块自动发现的新域名会记录到模块详情与 `module_hosts`；有镜像能力的插件优先使用镜像线路，主站不可用时自动切换。
 - 分类校验放宽只对模块站源生效，内置站源保持严格规则。
-- HGHub 导入默认启用浏览器指纹，模块请求统一走 Chrome 指纹；遇到 WAF 拦截时自动切换重试，并覆盖模块声明的全部域名。
+- HPP 导入默认启用浏览器指纹，模块请求统一走 Chrome 指纹；遇到 WAF 拦截时自动切换重试，并覆盖模块声明的全部域名。
 - 镜像线路由 App 统一探测、排序和缓存；当前线路网络失败或 5xx 时自动切换到下一条线路。
 - 适配层新增 URL、文本、封面、分页和 HTTP 错误工具，插件只需保留站点选择器、接口和业务逻辑。
 - 移除黄果旧版遗留的专用章节方法和 CDN 域名白名单；浏览器指纹传输改为通用命名，封面仍走 DoH 锁定路径。
-- HGHub 导入默认允许空分类：没有内容的分类显示「这里还没有剧」，并记录 `module.empty_catalog`。
+- HPP 导入默认允许空分类：没有内容的分类显示「这里还没有剧」，并记录 `module.empty_catalog`。
 - 黄果分类改为站点真实分类，只展示有内容的分类；空分类由 App 显示「这里还没有剧」。
 - MCP 鉴权只接受 `Authorization: Bearer` 与 `X-MCP-Token`，移除 `?token=`。
 - 原生模块请求自动补 `Referer` / `Origin` / `User-Agent`；适配层移除未使用的分页/错误/文本工具，封面清理只处理 `auth_key`。
+- 插件运行时统一更名为 HPP：内部类型、文件与模块 id 前缀改为 `hpp-`，插件 API 对象统一为 `host`。
 - 资源解析不再按 IP 段拒绝地址，代理和 fake-IP 环境下也能正常连接。
 - 恢复「启动时需要登录」开关，锁定入口改为回到课程首页。
 - 应用更新检查保持上游实现，本 fork 不再改这部分。
@@ -27,7 +28,7 @@
 ## 2.0.8-beta+151
 
 - 应用更新检查恢复上游实现（移除本 fork 的 GitHub Releases 回退）。
-- 插件侧适配记录与可下沉候选写入 HGHUB.md；老司机列表适配由本地插件完成，不涉及 App。
+- 插件侧适配记录与可下沉候选写入 HPP.md；老司机列表适配由本地插件完成，不涉及 App。
 - 版本号显示构建号、模块版本预发布比较、媒体流证书放行与诊断日志保持不变。
 
 ## 2.0.8-beta+150
@@ -46,7 +47,7 @@
 ## 2.0.8-beta+147
 
 - 基于上游 2.0.7+119（播放器息屏修复由上游提供，本 fork 的常亮逻辑改为复用 media_kit 的 Wakelock，覆盖视频、音频与听书）。
-- 保留本 fork 的青禾学堂外壳、课程入口、内置红果、MCP、HGHub 插件运行时与红果音视频判定修复。
+- 保留本 fork 的青禾学堂外壳、课程入口、内置红果、MCP、HPP 插件运行时与红果音视频判定修复。
 
 ## 2.0.7-beta+146
 
@@ -102,8 +103,8 @@
 
 ## 2.0.6-beta+135
 
-- 适配 HPP 的 hg.log、hg.storage.delete/keys/clear。
-- 新增 hg.crypto.hmac、aesEncrypt/aesDecrypt（cbc/ecb/ctr/gcm）与 randomBytes。
+- 适配 HPP 的 host.log、host.storage.delete/keys/clear。
+- 新增 host.crypto.hmac、aesEncrypt/aesDecrypt（cbc/ecb/ctr/gcm）与 randomBytes。
 - 适配层版本号递增，已安装插件启动时自动更新。
 
 ## 2.0.6-beta+134
@@ -181,9 +182,9 @@
 
 ## 2.0.6-beta+120
 
-- 新增 HGhub（HPP 1.0）插件导入：模块 › 手动 › 导入 HGhub 插件，支持订阅清单和单个 .js，转换成本地模块（开发快照，需在 Android 实机验证）。
+- 新增 HPP（HPP 1.0）插件导入：模块 › 手动 › 导入 HPP 插件，支持订阅清单和单个 .js，转换成本地模块（开发快照，需在 Android 实机验证）。
 - 模块运行时支持 async 函数与 Promise，新增 host.digest（md5/sha1/sha256）与 HTML 选择器适配。
-- MCP 新增 module_import_plugin 工具，可在局域网内直接导入并验证 HGhub 插件。
+- MCP 新增 module_import_plugin 工具，可在局域网内直接导入并验证 HPP 插件。
 
 ## 2.0.6-beta+119
 

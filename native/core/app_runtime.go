@@ -306,7 +306,7 @@ func newNativeEngine(directory, cache, downloads string) (*nativeEngine, error) 
 	engine.loadResourceSettings()
 	d.loadRankingCache()
 	engine.loadCatalogCache()
-	engine.upgradeHgHubModules()
+	engine.upgradeHppModules()
 	engine.covers = newNativeCoverCache(cache, d)
 	engine.downloads = newNativeDownloads(engine)
 	return engine, nil
@@ -436,8 +436,8 @@ func nativeDispatch(input nativeInput) (any, error) {
 		return engine.moduleStore(ctx)
 	case "prepareModule":
 		return engine.prepareModule(ctx, input.File, input.URL, input.Source, input.Bundled)
-	case "convertHgHub":
-		return engine.convertHgHub(input.Script)
+	case "convertHpp":
+		return engine.convertHpp(input.Script)
 	case "moduleProbe":
 		return engine.moduleProbe(input)
 	case "moduleHosts":

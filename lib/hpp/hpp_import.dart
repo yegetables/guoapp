@@ -4,8 +4,8 @@ import 'dart:io';
 import '../app_language.dart';
 import '../core_bridge.dart';
 
-class HgHubPluginRef {
-  const HgHubPluginRef({
+class HppPluginRef {
+  const HppPluginRef({
     required this.id,
     required this.name,
     required this.version,
@@ -22,9 +22,9 @@ class HgHubPluginRef {
   bool get isPluginFile => url.toLowerCase().contains('.js');
 }
 
-class HgHubImporter {
+class HppImporter {
   static const _userAgent =
-      'Mozilla/5.0 (Linux; Android 14) guoapp-hghub-import/1.0';
+      'Mozilla/5.0 (Linux; Android 14) guoapp-hpp-import/1.0';
 
   static bool looksLikePlugin(String address) {
     final uri = Uri.tryParse(address.trim());
@@ -32,7 +32,7 @@ class HgHubImporter {
     return uri.path.toLowerCase().endsWith('.js');
   }
 
-  static Future<List<HgHubPluginRef>> subscription(String address) async {
+  static Future<List<HppPluginRef>> subscription(String address) async {
     final uri = _parse(address);
     final body = await _fetch(uri);
     final Object? decoded;
@@ -44,20 +44,20 @@ class HgHubImporter {
     return parseSubscription(decoded, uri);
   }
 
-  static List<HgHubPluginRef> parseSubscription(Object? decoded, Uri base) {
+  static List<HppPluginRef> parseSubscription(Object? decoded, Uri base) {
     if (decoded is! Map) throw AppFailure(tr('这不是有效的插件订阅清单'));
     final plugins = decoded['plugins'];
     if (plugins is! List || plugins.isEmpty) {
       throw AppFailure(tr('订阅清单里没有插件'));
     }
-    final refs = <HgHubPluginRef>[];
+    final refs = <HppPluginRef>[];
     for (final row in plugins) {
       if (row is! Map) continue;
       final url = '${row['url'] ?? ''}'.trim();
       if (url.isEmpty) continue;
       final resolved = base.resolve(url).toString();
       refs.add(
-        HgHubPluginRef(
+        HppPluginRef(
           id: '${row['id'] ?? row['name'] ?? ''}'.trim(),
           name: '${row['name'] ?? row['id'] ?? ''}'.trim(),
           version: '${row['version'] ?? ''}'.trim(),

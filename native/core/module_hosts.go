@@ -256,7 +256,7 @@ func normalizeModuleHost(raw string) string {
 		value = parsed.Hostname()
 	}
 	value = strings.Trim(value, ".")
-	if !hgHubHostPattern.MatchString(value) {
+	if !hppHostPattern.MatchString(value) {
 		return ""
 	}
 	return value

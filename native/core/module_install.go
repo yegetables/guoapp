@@ -159,7 +159,7 @@ func (engine *nativeEngine) installModule(token string) (map[string]any, error) 
 		return nil, err
 	}
 	if source := modulePackageSource(raw); len(source) > 0 {
-		engine.storeHgHubSource(id, string(source))
+		engine.storeHppSource(id, string(source))
 	}
 	_ = os.Remove(staged)
 	d.replaceModuleLocked(module)
@@ -182,7 +182,7 @@ func (engine *nativeEngine) uninstallModule(name string) (map[string]any, error)
 	if err := d.markBundledRemoved(name, true); err != nil {
 		return nil, err
 	}
-	engine.removeHgHubSource(name)
+	engine.removeHppSource(name)
 	d.reloadModuleLocked(name)
 	return map[string]any{"sources": engine.sourceList()}, nil
 }
@@ -311,7 +311,7 @@ func modulePackageSource(raw []byte) []byte {
 	}
 	for _, file := range archive.File {
 		name := strings.TrimPrefix(strings.ReplaceAll(file.Name, `\`, "/"), "./")
-		if path.Base(name) != hgHubSourceEntry || strings.Count(name, "/") > 1 {
+		if path.Base(name) != hppSourceEntry || strings.Count(name, "/") > 1 {
 			continue
 		}
 		body, err := readPackageFile(file, moduleEntryBytes)

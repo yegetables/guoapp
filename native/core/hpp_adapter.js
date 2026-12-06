@@ -1,11 +1,11 @@
 /*
- * HGhub（HPP 1.0）插件兼容层。
+ * HPP（HPP 1.0）插件兼容层。
  *
- * 由 convertHgHub 注入到生成的 guoapp 模块里：把插件的 `hg` 宿主 API 映射到
+ * 由 convertHpp 注入到生成的 guoapp 模块里：把插件的 `host` 宿主 API 映射到
  * guoapp 的 host，并把 HPP 的 capabilities 转成 guoapp 的模块导出。
  */
 
-function __guoappHgHub(host, meta, factory) {
+function __guoappHpp(host, meta, factory) {
   const state = {
     instance: null,
     endpoint: null,
@@ -29,7 +29,7 @@ function __guoappHgHub(host, meta, factory) {
   const context = { requestId: 'guoapp', deadline: null, signal: abortSignal };
 
   function plugin() {
-    if (state.instance === null) state.instance = factory(hg);
+    if (state.instance === null) state.instance = factory(pluginHost);
     return state.instance;
   }
 
@@ -49,7 +49,7 @@ function __guoappHgHub(host, meta, factory) {
   /* ---------- 存储 ---------- */
 
   function storeKey(key) {
-    return 'hghub.' + String(key);
+    return 'hpp.' + String(key);
   }
 
   function storeGet(key) {
@@ -213,7 +213,7 @@ function __guoappHgHub(host, meta, factory) {
       return normalizeEndpointList(await endpoints.list({}, context));
     }
     if (typeof endpoints.candidates !== 'function') return [];
-    const cached = state.endpointCache || (await hg.storage.get(ENDPOINT_CACHE_KEY));
+    const cached = state.endpointCache || (await pluginHost.storage.get(ENDPOINT_CACHE_KEY));
     if (cached && Array.isArray(cached.list) && cached.expiresAt > Date.now() && cached.list.length) {
       state.endpointCache = cached;
       return normalizeEndpointList(cached.list);
@@ -244,7 +244,7 @@ function __guoappHgHub(host, meta, factory) {
       ),
     );
     state.endpointCache = { list: ordered, expiresAt: Date.now() + ENDPOINT_TTL_SEC * 1000 };
-    await hg.storage.set(ENDPOINT_CACHE_KEY, state.endpointCache, { ttlSec: ENDPOINT_TTL_SEC });
+    await pluginHost.storage.set(ENDPOINT_CACHE_KEY, state.endpointCache, { ttlSec: ENDPOINT_TTL_SEC });
     return ordered;
   }
 
@@ -804,7 +804,7 @@ function __guoappHgHub(host, meta, factory) {
   function httpFetch(request, attempt) {
     const options = request || {};
     let url = String(options.url || '');
-    if (!url) throw new Error('HGhub 插件缺少请求地址');
+    if (!url) throw new Error('HPP 插件缺少请求地址');
     const query = queryString(options.query);
     if (query) url += (url.indexOf('?') < 0 ? '?' : '&') + query;
     const hasBody = options.body !== undefined && options.body !== null;
@@ -952,7 +952,7 @@ function __guoappHgHub(host, meta, factory) {
     },
   };
 
-  const hg = {
+  const pluginHost = {
     PluginError: PluginError,
     codec: codec,
     crypto: crypto,
@@ -982,11 +982,11 @@ function __guoappHgHub(host, meta, factory) {
         });
       },
       keys: function (prefix) {
-        const base = 'hghub.' + String(prefix === undefined ? '' : prefix);
+        const base = 'hpp.' + String(prefix === undefined ? '' : prefix);
         const keys = host.cacheKeys(base) || [];
         const out = [];
         for (let index = 0; index < keys.length; index++) {
-          out.push(String(keys[index]).slice('hghub.'.length));
+          out.push(String(keys[index]).slice('hpp.'.length));
         }
         return out;
       },
@@ -1000,7 +1000,7 @@ function __guoappHgHub(host, meta, factory) {
     html: html,
     endpoint: {},
   };
-  Object.defineProperty(hg.endpoint, 'current', {
+  Object.defineProperty(pluginHost.endpoint, 'current', {
     get: function () {
       return state.endpoint;
     },
@@ -1201,7 +1201,7 @@ function __guoappHgHub(host, meta, factory) {
     await ensureEndpoint();
     const caps = plugin();
     if (!caps.media || typeof caps.media.getDetail !== 'function') {
-      throw new Error('HGhub 插件不支持详情');
+      throw new Error('HPP 插件不支持详情');
     }
     const data = await caps.media.getDetail({ id: String(sourceId) }, context);
     const playlists =

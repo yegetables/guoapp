@@ -21,7 +21,7 @@ func TestModuleAESRoundTrip(t *testing.T) {
 	key := []byte("0123456789abcdef")
 	iv := []byte("abcdef0123456789")
 	nonce := []byte("012345678901")
-	plain := []byte("hello hg crypto 你好")
+	plain := []byte("hello hpp crypto 你好")
 	cases := []struct {
 		mode    string
 		iv      []byte
