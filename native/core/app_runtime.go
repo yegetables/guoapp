@@ -46,6 +46,7 @@ type Downloader struct {
 	direct             *http.Client
 	diagnostics        *diagnosticLog
 	disableHLSAdFilter atomic.Bool
+	incognito          atomic.Value
 }
 
 func (d *Downloader) filterHLSAdsEnabled() bool {
@@ -113,6 +114,8 @@ type nativeInput struct {
 	Allow           bool                    `json:"allow"`
 	Item            string                  `json:"item"`
 	Episode         string                  `json:"episode"`
+	Incognito       string                  `json:"incognito"`
+	Clear           bool                    `json:"clear"`
 }
 
 type nativeCatalogResult struct {
@@ -163,6 +166,7 @@ type nativeEngine struct {
 	providerStates      map[string]json.RawMessage
 	providerStatesSaved []byte
 	recommendations     map[string]nativeRecommendationState
+	incognitoSources    map[string]bool
 	catalogSaveError    error
 	covers              *nativeCoverCache
 	stream              *nativeStreamServer
@@ -366,6 +370,15 @@ func nativeDispatch(input nativeInput) (any, error) {
 	if engine == nil {
 		return nil, errors.New("应用核心尚未就绪，请重新打开应用")
 	}
+	if validIncognitoMode(input.Incognito) {
+		engine.syncIncognito(input.Incognito, input.Action == "setIncognito" && input.Clear)
+	}
+	if input.Action == "setIncognito" {
+		if !validIncognitoMode(input.Incognito) {
+			return nil, errors.New("无痕模式无效")
+		}
+		return true, nil
+	}
 	duration := 60 * time.Second
 	if input.Action == "moveDownloads" || input.Action == "deleteAllData" {
 		duration = 10 * time.Minute
@@ -388,12 +401,14 @@ func nativeDispatch(input nativeInput) (any, error) {
 	}
 	switch input.Action {
 	case "recordVideoDiagnostic":
-		if engine.downloader == nil || engine.downloader.diagnostics == nil {
+		if engine.downloader == nil || engine.downloader.diagnostics == nil ||
+			engine.downloader.incognitoMode() == "all" ||
+			(input.Source != "" && engine.downloader.isIncognito(input.Source)) {
 			return true, nil
 		}
 		message := Truncate(redactErrorString(input.Message), 4096)
 		return true, engine.downloader.diagnostics.write(diagnosticEvent{
-			Event: "video.decoder", Level: "info", Message: message,
+			Event: "video.decoder", Level: "info", Source: input.Source, Message: message,
 		})
 	case "updateSystemProxy":
 		return true, engine.updateSystemProxy(input.SystemProxy)
@@ -586,7 +601,7 @@ func (engine *nativeEngine) nativeCatalog(ctx context.Context, input nativeInput
 	}
 	page := max(1, input.Page)
 	query := strings.TrimSpace(input.Query)
-	if query == "" {
+	if query == "" && !engine.downloader.isIncognito(source) {
 		if retried, err := engine.retryCatalogSave(); retried {
 			cached := engine.nativeCached(cacheKey)
 			if err != nil || len(cached.Items) > 0 {

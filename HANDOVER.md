@@ -1,7 +1,7 @@
 # guoapp 交接记录（青禾学堂外壳版）
 
-> 最后更新：2026-12-03
-> 代码状态：`main`（上游基线 `674ebe7`），fork 提交：青禾学堂外壳、HGHub 运行时、MCP、杂项与版本
+> 最后更新：2026-12-06
+> 代码状态：`main`（上游基线 `6e7ee56`），fork 提交：青禾学堂外壳、HGHub 运行时、内置 MCP、域名/指纹/线路放宽
 > 版本：`2.0.7+120`
 > 工具链：Flutter 3.47.9 / Dart 3.13.7 / Gradle 9.3.1 / AGP 9.1.0 / JDK 17（Gradle daemon 使用 JBR 25）
 > 参考项目（**只读，不在本机保留**）：[qinghe-xuetang](https://github.com/yegetables/qinghe-xuetang)
@@ -803,63 +803,73 @@ function api(path) {
 | `hg.storage.delete/keys/clear` | `host.cacheKeys/cacheClear`，`delete` 同 `remove` |
 | `hg.crypto.randomUUID` | `host.randomBytes` |
 | `hg.html.parse` + `first/select/find/text/attr` | `host.parseHtml` 的树 + 适配层里的简易选择器（标签/id/class/属性、空格与 `>` 组合、逗号分组） |
-| `hg.endpoint.current` | 先读 `host.preferredSite()`，没有就用 `endpoints.list()` 的第一个并缓存在实例里；将来加线路管理不用改适配层 |
+| `hg.url.origin/absolute/originOf/join/query/cleanQuery/validHost` | 当前线路、URL 拼接、域名合法性校验 |
+| `hg.text.clean/str/int` | 文本清洗与类型转换 |
+| `hg.cover.clean` | 封面绝对地址与过期签名参数清理 |
+| `hg.paging.pageOf/nextPage` | 页码游标处理 |
+| `hg.errors.http` | 标准 HTTP 错误 |
+| `hg.endpoint.current` | 线路列表中的当前线路；插件提供 `endpoints.list` 或 `endpoints.candidates`（`fixed` / `hosts` / `probe`），适配层负责探测、可用优先排序、10 分钟缓存和失败切换；没有线路能力时回退 `preferredSite()` |
 | `hg.PluginError` | 保留 code 的 Error |
+
+默认请求会自动补 `Referer` 和 `Origin`，插件可显式覆盖。
+HGHub 导入默认 `browserFingerprint: true`、`allowEmptyCatalog: true`，插件可通过同名 `meta` 字段关闭。
 
 能力映射：`catalog.getCategories/list` → `categories/catalogPage`，`search.search` → `search`，`media.getDetail` → `detail`，`media.resolvePlayback` → `resolveMedia`。分页游标按 `page → next` 缓存在适配层实例里。
 
 传给插件的 `ctx` 是 `{requestId, deadline: null, signal: null}`：不少插件用 `ctx.deadline === null` 判断“无总预算”，传 0 会被当成已超时（黄果短剧就是这样）。
 
-### 16.4 动态域名授权（默认关闭）
+### 16.4 模块域名、指纹与线路
 
-- 核心：`native/core/module_hosts.go`，策略存 `<dataDir>/module-hosts.json`（`{allowDynamic, hosts, site}`），按模块 id 记录
-- host API：`host.requestHost(host)`（未开启返回 false；开启后把域名记入该模块）、`host.rememberSite(url)`（记录当前线路）
-- 放行顺序：`manifest.hosts`（含 `*.` 通配）→ 该模块已授权的动态域名
-- 适配层：`ensureEndpoint` 选中线路后先 `requestHost`，通过才 `rememberSite`；关闭时插件退回自己的默认地址
-- UI：模块详情底部「允许访问新域名」开关 + 已授权域名列表 + 清除；MCP 未暴露该开关
-- 这一层是独立实现，将来上游做了动态发现，可以整体替换而不动转换器和适配层
+- **域名发现**：`native/core/module_hosts.go` 把模块申请过的域名记录到 `<dataDir>/module-hosts.json`；`host.requestHost(host)` 现在始终放行并记录，不再作为授权开关。
+- **访问限制**：模块抓取不再校验 `manifest.hosts`，镜像、发布页、CDN 自动放行；播放凭证仍只按清单声明域名和 `mediaAuthPaths` 附加。
+- **UI**：模块详情展示「已发现域名」和当前线路，可清除记录；不再有「允许访问新域名」开关。
+- **MCP**：`module_hosts` 返回已发现域名和当前线路，不再提供 allow/global 参数。
+- **浏览器指纹**：HGHub 默认走 Chrome 指纹，覆盖模块所有域名和 GET/POST/HEAD；原生模块遇到 Cloudflare 403/503 自动切指纹重试一次，成功后记住 source+host。
+- **线路**：适配层优先询问 `endpoints.candidates`，按可用性排序并缓存 10 分钟；当前线路网络失败或 5xx 时自动切下一条。`preferredSite` 只作为没有线路能力时的兜底。
+- **日志**：`module.host`、`module.loaded`、`module.empty_catalog`、`network.browser_request`、`module.fingerprint`、`endpoint` / `endpoint switch`。
 
 ### 16.5 已知限制
 
 - 封面带 `transform`（AES-CBC）时保留地址，由 core 的 `nativeDecodeCover` 解密：里面已内置黄果的 key/iv（`f5d965df75336270` / `97b60394abc2fbe1`），并兼容 `Salted__`、文本 data URL 与 XOR 兜底
 - 其他站点用不同 key 时仍需通用变换：要么让模块自己解密后返回 `data:` 地址（core 封面链路目前只接受 http/https），要么给 cover 增加声明式 transform
-- 动态发现的镜像域名不在 `hosts` 里，请求会被拒绝（黄果会退回主站）
 - `HPP 的 home/feed/comments` 不映射，只提供分类、搜索、详情、播放
-- 插件执行在现有模块沙箱内，域名白名单与模块相同
+- 插件执行在现有模块沙箱内，可访问任意 http(s) 地址；播放凭证仍只按清单声明域名附加
+- 媒体流证书错误默认放行一次（用户明确接受），只影响媒体流，不放宽普通请求
+- 旧视频 CDN 失效时，插件会先探测 stream 并返回「该视频线路已失效」；`t0.97img.com` 等 CDN 带宽不足时仍可能卡顿，这是站点/CDN 吞吐问题
 - 个别站点会对本机 IP 返回 403（实测 4kav 的搜索），属于站点风控，不是适配层问题
 
-### 16.5 模块运行时变化
+### 16.6 模块运行时变化
 
 - `jsProvider.call` 现在会解包 Promise（`settleModuleValue`），所以模块函数可以是 async；原有同步模块不受影响
 - 新增 host 工具 `digest(algorithm, bytes)`（md5/sha1/sha256）
 
-### 16.6 红果“只有声音”（已由上游修复）
+### 16.7 红果“只有声音”（已由上游修复）
 
 上游 `2.0.7+119` 的播放器修复已覆盖“有画面尺寸但不上报视频轨”的红果链路；本 fork 在 `2.0.8-beta+148` 移除了自己的 `_videoSize` 兜底，实机验证《咱家剑宗团宠小师妹》第 1 集正常出画面。历史实现仅作记录：
 - `audio` getter 曾增加 `_videoSize == null` 条件；
 - `PlayerVideo` 曾在拿到画面尺寸时优先渲染视频；
 - 切换分集时重置画面尺寸。
 
-### 16.7 适配层自动升级
+### 16.8 适配层自动升级
 
 - 导入时 `convertHgHub` 把插件原始源码以 `source.js` 写进安装包，`installModule` 取出后存到 `<dataDir>/hghub-sources/<模块id>.js`，同时写 `<模块id>.version`
 - 启动时 `upgradeHgHubModules` 比对版本：`version` 与 `hgHubAdapterVersion` 不一致就重新 `convertHgHub` + `installModule`，并清掉该源分类/目录缓存
 - 改适配层后把 `hgHubAdapterVersion` 加一，已安装插件下次启动自动更新
 - 早期导入的模块没有 `source.js`，需要手动重新导入一次才会纳入自动升级
 
-### 16.8 插件运行时全局对象
+### 16.9 插件运行时全局对象
 
 - `native/core/module_globals.go`：在每个 JS 实例创建模块包装器之前注入 `console`、`URL`、`URLSearchParams`、`atob`/`btoa`、`crypto.getRandomValues`/`randomUUID`、`TextEncoder`/`TextDecoder`、`queueMicrotask`、`setTimeout`/`clearTimeout`
 - 实现基于宿主函数（`resolveUrl`、`parseUrl`、`base64Encode/Decode`、`utf8Encode/Decode`、`randomBytes`、`sleep`、`log`），注入后删除临时全局 `__host`
 - `setTimeout` 用宿主 `sleep` 实现：回调在本线程同步执行，并受调用超时约束
 
-### 16.9 插件 Cookie 罐
+### 16.10 插件 Cookie 罐
 
 - 每个 `jsProvider` 自带 `net/http/cookiejar`；`jsProvider.fetch` 在请求前按 URL 附加 Cookie，响应后写入 `Set-Cookie`
 - 对应 HPP 的 `credentials`：默认 `include`，`omit` 时跳过
 - 适配层把 `credentials` 透传给 `host.fetch`；分类接口补传 `({}, context)`，避免插件读 `ctx.signal` 报错
 
-### 16.10 插件兼容细节
+### 16.11 插件兼容细节
 
 - `hg.storage.*` 统一返回 Promise（缺失键 resolve 为 `undefined`），兼容 `.catch/.then` 写法
 - 调用上下文 `ctx.signal` 是带 `aborted` 只读属性的对象，值来自当前调用的取消状态
