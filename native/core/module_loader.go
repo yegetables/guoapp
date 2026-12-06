@@ -285,6 +285,16 @@ func (d *Downloader) registerModuleLocked(name string) {
 	}
 	Register(module.descriptor(), module.provider)
 	loadedModules.ids[module.manifest.ID] = true
+	d.recordDiagnostic(diagnosticEvent{
+		Time:   time.Now(),
+		Level:  "info",
+		Event:  "module.loaded",
+		Source: module.manifest.ID,
+		Message: fmt.Sprintf("version=%s hosts=%s capabilities=%s",
+			module.manifest.Version,
+			strings.Join(module.manifest.Hosts, ","),
+			strings.Join(module.manifest.Capabilities, ",")),
+	})
 }
 
 func moduleConflict(manifest ModuleManifest) error {

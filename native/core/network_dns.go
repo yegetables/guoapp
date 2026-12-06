@@ -128,11 +128,11 @@ func (resolver *dnsResolver) query(ctx context.Context, host, subnet string) (dn
 				ttl = answer.TTL
 			}
 		}
-		if addressErr == nil {
-			addressErr = validateCDNAddresses(entry.addresses)
+		if addressErr == nil && len(entry.addresses) == 0 {
+			addressErr = errors.New("DoH 没有返回 IPv4 地址")
 		}
 		if addressErr != nil {
-			lastErr = fmt.Errorf("DoH 未返回可用公网 IPv4 地址：%w", addressErr)
+			lastErr = fmt.Errorf("DoH 未返回可用 IPv4 地址：%w", addressErr)
 			continue
 		}
 		if ttl < 1 {

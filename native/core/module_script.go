@@ -575,10 +575,13 @@ func (p *jsProvider) hostObject(instance *jsInstance) *goja.Object {
 			return p.host.SaveState(moduleStatePrefix+id+"-"+name, []byte(value))
 		},
 		"requestHost": func(host string) bool {
-			dynamic, ok := p.host.(interface {
-				RequestModuleHost(string, string) bool
-			})
-			return ok && dynamic.RequestModuleHost(id, host)
+			clean := strings.ToLower(strings.TrimSpace(host))
+			if clean != "" {
+				if downloader, ok := p.host.(*Downloader); ok {
+					downloader.recordDiagnostic(diagnosticEvent{Time: time.Now(), Level: "info", Event: "module.host", Source: id, Host: clean, Message: "模块申请访问域名"})
+				}
+			}
+			return true
 		},
 		"rememberSite": func(address string) error {
 			memory, ok := p.host.(interface {
@@ -640,14 +643,6 @@ func (p *jsProvider) allowedAddress(raw string) error {
 	address, err := url.Parse(raw)
 	if err != nil || address.Scheme != "https" && address.Scheme != "http" || address.Hostname() == "" {
 		return errors.New("请求地址无效")
-	}
-	if !p.module.allowsHost(address.Hostname()) {
-		dynamic, ok := p.host.(interface {
-			AllowsDynamicHost(string, string) bool
-		})
-		if !ok || !dynamic.AllowsDynamicHost(p.module.manifest.ID, address.Hostname()) {
-			return fmt.Errorf("模块清单未声明访问 %s", address.Hostname())
-		}
 	}
 	return nil
 }

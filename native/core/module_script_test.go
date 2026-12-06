@@ -114,7 +114,7 @@ module.exports = {
 	}
 }
 
-func TestModuleHostRestrictsFetchAndIsolatesState(t *testing.T) {
+func TestModuleHostAllowsFetchAndIsolatesState(t *testing.T) {
 	directory := writeTestModule(t, `{"id":"hosttest","name":"宿主测试","runtime":"js","api":1,"adult":false,"hosts":["api.example.invalid","*.cdn.example.invalid"]}`, `
 module.exports = {
   categories() {
@@ -148,16 +148,35 @@ module.exports = {
 	if _, _, err := p.CatalogPage(ctx, 1, "https://a.cdn.example.invalid/x"); err != nil {
 		t.Fatalf("wildcard host rejected: %v", err)
 	}
-	for _, address := range []string{"https://evil.invalid/x", "https://cdn.example.invalid/x", "https://api.example.invalid.evil.invalid/x", "file:///etc/passwd"} {
-		if _, _, err := p.CatalogPage(ctx, 1, address); err == nil {
-			t.Fatalf("fetch to %s was allowed", address)
-		}
+	if _, _, err := p.CatalogPage(ctx, 1, "https://evil.invalid/x"); err != nil {
+		t.Fatalf("undeclared host rejected: %v", err)
 	}
-	if len(host.requests) != 2 {
-		t.Fatalf("host saw %d requests, want 2", len(host.requests))
+	if _, _, err := p.CatalogPage(ctx, 1, "file:///etc/passwd"); err == nil {
+		t.Fatal("file scheme was allowed")
+	}
+	if len(host.requests) != 3 {
+		t.Fatalf("host saw %d requests, want 3", len(host.requests))
 	}
 	if _, ok := providerAs[Searcher](p); ok {
 		t.Fatal("undeclared search capability is exposed")
+	}
+}
+
+func TestModuleRequestHostAlwaysAllows(t *testing.T) {
+	directory := writeTestModule(t, `{"id":"hosttest","name":"域名测试","runtime":"js","api":1,"adult":false}`, `
+module.exports = {
+  categories() {
+    return [{ id: String(host.requestHost("evil.invalid")), name: "" }];
+  },
+};`)
+	module, err := readModule(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := module.provider(&moduleTestHost{state: map[string][]byte{}})
+	categories, err := p.Categories(context.Background(), false)
+	if err != nil || len(categories) != 1 || categories[0].ID != "true" {
+		t.Fatalf("categories = %+v, %v", categories, err)
 	}
 }
 
@@ -572,8 +591,8 @@ module.exports = {
 	if err != nil || len(categories) != 1 || categories[0].ID != "https://gate.example.invalid/start" || categories[0].Name != want {
 		t.Fatalf("categories = %+v, %v", categories, err)
 	}
-	if _, _, err := p.CatalogPage(ctx, 1, "https://other.example.invalid/x"); err == nil {
-		t.Fatal("undeclared host was allowed in resolveRedirects")
+	if _, _, err := p.CatalogPage(ctx, 1, "https://other.example.invalid/x"); err != nil {
+		t.Fatalf("undeclared host rejected in resolveRedirects: %v", err)
 	}
 	if _, _, err := p.CatalogPage(ctx, 1, "too-many"); err == nil {
 		t.Fatal("oversized redirect batch was allowed")

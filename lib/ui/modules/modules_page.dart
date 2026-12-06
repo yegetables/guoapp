@@ -77,8 +77,6 @@ class _ModulesPageState extends State<ModulesPage>
   ModuleStore? _index;
   String? _indexError;
   bool _busy = false;
-  bool _allowDynamic = false;
-  bool _allowDynamicBusy = false;
   var _revision = 0;
   final _groupsScope = FocusScopeNode(
     debugLabel: 'modules-groups',
@@ -103,7 +101,6 @@ class _ModulesPageState extends State<ModulesPage>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _refresh();
       _loadIndex();
-      _loadGlobalHosts();
     });
   }
 
@@ -316,26 +313,6 @@ class _ModulesPageState extends State<ModulesPage>
           }
       }
     });
-  }
-
-  Future<void> _loadGlobalHosts() async {
-    try {
-      final policy = await _repository.moduleHostsGlobal();
-      if (mounted) setState(() => _allowDynamic = policy.allowDynamic);
-    } catch (_) {}
-  }
-
-  Future<void> _toggleGlobalHosts(bool value) async {
-    if (_allowDynamicBusy) return;
-    setState(() => _allowDynamicBusy = true);
-    try {
-      await _repository.setModuleAllowDynamicGlobal(value);
-      if (mounted) setState(() => _allowDynamic = value);
-    } catch (failure) {
-      _show('$failure');
-    } finally {
-      if (mounted) setState(() => _allowDynamicBusy = false);
-    }
   }
 
   Future<void> _uninstall(SourceModule module) async {
@@ -619,16 +596,6 @@ class _ModulesPageState extends State<ModulesPage>
             subtitle: tr('粘贴插件订阅清单或单个 .js 地址，转换成本地模块'),
             enabled: enabled,
             onTap: enabled ? _installHgHub : null,
-          ),
-        ],
-      ),
-      GroupCard(
-        children: [
-          SwitchListTile(
-            title: Text(tr('允许站源访问新域名')),
-            subtitle: Text(tr('插件请求清单外的域名时自动放行，不必逐模块设置')),
-            value: _allowDynamic,
-            onChanged: _allowDynamicBusy ? null : _toggleGlobalHosts,
           ),
         ],
       ),
@@ -1579,25 +1546,6 @@ class _ModuleHostsSectionState extends State<_ModuleHostsSection> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Divider(height: 24),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          dense: true,
-          value: policy.allowDynamic,
-          onChanged: widget.admin && !_busy
-              ? (value) => unawaited(
-                  _run(
-                    () => AppScope.of(
-                      context,
-                    ).repository.setModuleAllowDynamic(widget.module.id, value),
-                  ),
-                )
-              : null,
-          title: Text(tr('允许访问新域名'), style: theme.textTheme.titleSmall),
-          subtitle: Text(
-            tr('插件发现的镜像线路会记录在下方，可随时关闭或清除'),
-            style: theme.textTheme.bodySmall,
-          ),
-        ),
         if (policy.site.isNotEmpty)
           Text(tr('当前线路：{0}', [policy.site]), style: theme.textTheme.bodySmall),
         if (policy.hosts.isNotEmpty) ...[
