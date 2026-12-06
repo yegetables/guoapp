@@ -664,10 +664,18 @@ class McpTools {
     ],
   };
 
+  /// 去掉 catalog 返回的 `<source>:` 前缀，让 module_debug 能直接复用列表里的 id。
+  String _stripSourcePrefix(String value, String source) {
+    final prefix = '$source:';
+    return value.startsWith(prefix) ? value.substring(prefix.length) : value;
+  }
+
   Future<Object?> _moduleDebug(Map<String, Object?> arguments) async {
     final source = _text(arguments, 'source');
     if (!validSourceId(source)) throw const McpToolFailure('站源 id 无效');
     final action = _text(arguments, 'action');
+    final item = _stripSourcePrefix(_text(arguments, 'item'), source);
+    final episode = _text(arguments, 'episode');
     final started = DateTime.now().toUtc().subtract(const Duration(seconds: 1));
     final result = <String, Object?>{};
     String? error;
@@ -679,12 +687,24 @@ class McpTools {
           page: _count(arguments, 'page', fallback: 1, max: 100),
           category: _text(arguments, 'category'),
           query: _text(arguments, 'query'),
-          item: _text(arguments, 'item'),
-          episode: _text(arguments, 'episode'),
+          item: item,
+          episode: episode,
         ),
       );
     } catch (failure) {
       error = '$failure';
+    }
+    if (action == 'detail' && error == null) {
+      final chapters = result['chapters'];
+      result['chapterCount'] = chapters is List ? chapters.length : 0;
+      final drama = result['drama'];
+      result['hasCover'] =
+          drama is Map && '${drama['cover'] ?? ''}'.trim().isNotEmpty;
+    }
+    if (error != null && error.contains('站源未加载')) {
+      result['availableSources'] = [
+        for (final module in await _modules()) module.id,
+      ];
     }
     return {
       'source': source,
