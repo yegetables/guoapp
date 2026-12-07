@@ -1,8 +1,8 @@
 # guoapp 交接记录（青禾学堂外壳版）
 
-> 最后更新：2026-12-06
-> 代码状态：`main`（上游基线 `6e7ee56`），fork 提交：青禾学堂外壳、HPP 运行时、内置 MCP、域名/指纹/线路放宽
-> 版本：`2.0.7+120`
+> 最后更新：2026-12-07
+> 代码状态：`main`（上游基线 `6e7ee56`），fork 提交：青禾学堂外壳、HPP 运行时、内置 MCP、域名/指纹/线路放宽、模块请求不注入默认头
+> 版本：`2.0.7+123`（已发布 `app-v2.0.7-123`）
 > 工具链：Flutter 3.47.9 / Dart 3.13.7 / Gradle 9.3.1 / AGP 9.1.0 / JDK 17（Gradle daemon 使用 JBR 25）
 > 参考项目（**只读，不在本机保留**）：[qinghe-xuetang](https://github.com/yegetables/qinghe-xuetang)
 
@@ -727,7 +727,7 @@ curl -s http://192.168.6.99:8739/mcp \
 | `network_log_list` | `module.request`、`module.host`、`module.loaded`、`module.empty_catalog`、`module.fingerprint`、`module_load`、`module`、`network.browser_request`、`stream.*` 事件 |
 | `module_list` | 已安装模块与加载错误 |
 | `module_get` | 读取模块的 `manifest.json` 与 `main.js` |
-| `module_debug` | 直接调用站源能力（categories/catalog/search/detail/playback/cover），返回结果和本次请求的追踪事件 |
+| `module_debug` | 直接调用站源能力（categories/catalog/search/detail/playback/cover），返回结果和本次请求的追踪事件；detail/playback 可直接传列表返回的带站源前缀 id，detail 额外返回 `chapterCount` 与 `hasCover`，缺封面时用列表缓存回填 |
 | `module_logs` | 按站源过滤模块事件（请求、插件日志、封面失败） |
 | `module_hosts` | 查看模块已发现的访问域名与当前线路，`clear` 清空记录 |
 | `module_import_plugin` | 把 HPP 插件转换为本地模块并安装 |
@@ -842,7 +842,8 @@ HPP 导入默认 `browserFingerprint: true`、`allowEmptyCatalog: true`，插件
 - 旧视频 CDN 失效时，插件会先探测 stream 并返回「该视频线路已失效」；`t0.97img.com` 等 CDN 带宽不足时仍可能卡顿，这是站点/CDN 吞吐问题
 - 个别站点在改用浏览器指纹后仍会按出口 IP 风控（实测 4kav 的搜索），属于站点策略，不是适配层问题
 - 系统 DNS 失败时才回退 DoH，DoH 优先阿里、其次 Google；部分域名在阿里 DoH 上拿到的是被污染的 A 记录（如 `madou.club` 返回 `108.160.169.175`），这种回退只保证能连上，不保证地址正确
-- 红果 App 详情接口 `POST /novel/player/video_detail/v1/` 返回 403 时只能回落到网页详情，网页集是加密 ID，可能无法播放；实测注册域名 `log.snssdk.com` 在当前代理规则下连接失败（`code=000`），业务域名 `fqnovel.com` 正常，需先在代理里放行 `snssdk.com` 再判断签名问题
+- 红果 `video_detail` 曾因模块请求被注入 `hongguoduanju.com` 的 Referer/Origin 而返回 403，只能回落网页详情；2.0.7+123 移除默认头注入后实测 200、播放正常
+- 红果设备注册依赖 `log.snssdk.com`；代理规则拦截时注册失败、详情会回落网页，放行 `*.snssdk.com` 后正常
 
 ### 16.6 模块运行时变化
 
@@ -881,6 +882,14 @@ HPP 导入默认 `browserFingerprint: true`、`allowEmptyCatalog: true`，插件
 - 调用上下文 `ctx.signal` 是带 `aborted` 只读属性的对象，值来自当前调用的取消状态
 - 分集 `videoUrl` 编码为 `播放列表id::分集id`，`resolveMedia` 再拆开并把 `playlistId` 传给插件
 - 没有 `catalog` 但提供 `home.getSections` 的插件，用首页内容填充“全部”
+
+### 16.12 当前模块清单（2.0.7+123）
+
+- 内置：`hongguo`（模块 1.0.11，内置 App 版本 7.4.7.32）
+- 官方：`beabox`、`chaoliu`、`dsd`、`duanju-one`、`hanime1`、`heitao`、`huangdou`、`huangju`、`jinguoduanju`、`missav`、`yeguo`
+- HPP：`hpp-huangguo`（本地增强版）、`hpp-avtoday`、`hpp-madou`、`hpp-pornhub`、`hpp-xhamster`
+- 未安装：`sorani`（用户明确不处理）
+- 官方模块安装：按 `guoapp-modules/index` 的 `repo` + `tag` 取 `manifest.json` / `main.js`，走 `module_save`
 
 ## 17. 插件侧适配与记录
 

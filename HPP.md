@@ -14,7 +14,7 @@
 | 运行时 | `native/core/module_script.go` | fetch、Cookie 罐、调用 id、Promise 推进、中断实例复用 |
 | 运行时 | `native/core/module_hosts.go` | 记录模块发现的访问域名（自动放行，不再作为授权开关） |
 | 运行时 | `native/core/module_install.go` | 安装时保存 `source.js`、卸载时清理 |
-| 运行时 | `native/core/network_browser.go` | 浏览器指纹传输；HPP 默认启用，原生模块 GET/HEAD 403/503 自动重试 |
+| 运行时 | `native/core/network_browser.go` | 浏览器指纹传输；HPP 默认启用，原生模块 GET/HEAD 403/451/503 自动重试 |
 | 运行时 | `native/core/hpp_source.go` | 适配层版本与启动自动重建 |
 | 调试 | `native/core/module_probe.go`、`module_reload.go` | `module_debug`、热重载 |
 | 核心钩子 | `native/core/app_runtime.go` | `moduleProbe`/`reloadModules` 分发、`staticHosts` |
@@ -40,7 +40,7 @@ HPP 插件可以直接使用以下 `host` 能力，不需要自己实现网络�
 | `host.endpoints.candidates` | 返回 `{fixed, hosts}`，由 App 探测、排序、缓存和失败切换 |
 | `host.endpoints.list` | 兼容旧插件，直接返回有序线路 |
 
-默认请求会自动补 `Referer` 和 `Origin`；插件只需在跨站或特殊场景覆盖。
+App 不再自动补 `Referer` / `Origin` / `User-Agent`，也不在缺省时补站点 referer；插件需要自己声明请求头，只有请求失败后才走指纹或线路兜底。
 HPP 导入默认 `browserFingerprint: true`，插件可通过 `meta.browserFingerprint: false` 关闭。
 HPP 导入默认 `allowEmptyCatalog: true`，空分类显示「这里还没有剧」并记录 `module.empty_catalog`；插件可通过 `meta.allowEmptyCatalog: false` 恢复严格报错。
 
