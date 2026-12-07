@@ -34,6 +34,11 @@ var releaseMirrorPrefixes = []string{
 const releaseMirrorProbeTimeout = 6 * time.Second
 
 var nativeAppVersionPattern = regexp.MustCompile(`^\d+\.\d+\.\d+\+(\d+)$`)
+var forkAppTagPattern = regexp.MustCompile(`^app-v(\d+\.\d+\.\d+)-(\d+)$`)
+
+const forkReleaseAPI = "https://api.github.com/repos/yegetables/guoapp/releases/latest"
+const forkReleasePrefix = "https://github.com/yegetables/guoapp/releases/"
+
 var nativeInstallIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 type nativeUpdate struct {
@@ -137,18 +142,24 @@ func (engine *nativeEngine) checkUpdate(ctx context.Context, version string) (na
 		return nativeUpdate{}, errors.New("应用版本号无效")
 	}
 	servers := nativeUpdateServers()
-	if len(servers) == 0 {
-		return nativeUpdate{}, errors.New("这个安装包没有配置更新服务器，无法检查更新")
-	}
 	var latest nativeUpdate
 	var err error
-	for _, server := range servers {
-		if latest, err = engine.fetchLatest(ctx, server); err == nil || ctx.Err() != nil {
-			break
+	if len(servers) == 0 {
+		if latest, err = engine.fetchForkRelease(ctx); err != nil {
+			return nativeUpdate{}, fmt.Errorf("更新服务器请求失败：%w", err)
+		}
+	} else {
+		for _, server := range servers {
+			if latest, err = engine.fetchLatest(ctx, server); err == nil || ctx.Err() != nil {
+				break
+			}
+		}
+		if err != nil {
+			return nativeUpdate{}, fmt.Errorf("更新服务器请求失败：%w", err)
 		}
 	}
-	if err != nil {
-		return nativeUpdate{}, fmt.Errorf("更新服务器请求失败：%w", err)
+	if latest.Version == "" {
+		return nativeUpdate{}, nil
 	}
 	number, valid := nativeAppBuildNumber(latest.Version)
 	if !valid {
@@ -158,6 +169,9 @@ func (engine *nativeEngine) checkUpdate(ctx context.Context, version string) (na
 		return nativeUpdate{}, nil
 	}
 	prefix := nativeReleasePrefix()
+	if len(servers) == 0 {
+		prefix = forkReleasePrefix
+	}
 	if prefix == "" {
 		return nativeUpdate{}, errors.New("这个安装包没有配置项目地址，无法确认新版本的发布页")
 	}
@@ -325,4 +339,107 @@ func (engine *nativeEngine) fetchLatest(ctx context.Context, server string) (nat
 	}
 	var latest nativeUpdate
 	return latest, json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&latest)
+}
+
+func forkTagVersion(tag string) (string, bool) {
+	match := forkAppTagPattern.FindStringSubmatch(strings.TrimSpace(tag))
+	if match == nil {
+		return "", false
+	}
+	return match[1] + "+" + match[2], true
+}
+
+func releaseAssetSuffix(goos, goarch string, portable bool) string {
+	switch goos {
+	case "android":
+		switch goarch {
+		case "arm64":
+			return "-arm64-v8a.apk"
+		case "arm":
+			return "-armeabi-v7a.apk"
+		case "amd64":
+			return "-x86_64.apk"
+		}
+	case "windows":
+		if goarch == "amd64" {
+			if portable {
+				return "-windows-x64.zip"
+			}
+			return "-windows-x64-setup.exe"
+		}
+	case "darwin":
+		return "-macos-universal.dmg"
+	case "ios":
+		return "-ios-unsigned.ipa"
+	case "linux":
+		if goarch == "amd64" {
+			return "-linux-x86_64.AppImage"
+		}
+	}
+	return ""
+}
+
+func (engine *nativeEngine) fetchForkRelease(ctx context.Context) (nativeUpdate, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, forkReleaseAPI, nil)
+	if err != nil {
+		return nativeUpdate{}, err
+	}
+	request.Header.Set("Accept", "application/vnd.github+json")
+	request.Header.Set("User-Agent", "guoapp-update")
+	response, err := engine.downloader.client.Do(request)
+	if err != nil {
+		return nativeUpdate{}, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nativeUpdate{}, fmt.Errorf("检查更新失败：HTTP %d", response.StatusCode)
+	}
+	raw, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+	if err != nil {
+		return nativeUpdate{}, err
+	}
+	return parseForkRelease(raw, runtime.GOOS, runtime.GOARCH, isPortableWindows())
+}
+
+func parseForkRelease(raw []byte, goos, goarch string, portable bool) (nativeUpdate, error) {
+	var release struct {
+		TagName    string `json:"tag_name"`
+		HTMLURL    string `json:"html_url"`
+		Draft      bool   `json:"draft"`
+		Prerelease bool   `json:"prerelease"`
+		Assets     []struct {
+			Name               string `json:"name"`
+			BrowserDownloadURL string `json:"browser_download_url"`
+		} `json:"assets"`
+	}
+	if err := json.Unmarshal(raw, &release); err != nil {
+		return nativeUpdate{}, err
+	}
+	if release.Draft || release.Prerelease {
+		return nativeUpdate{}, nil
+	}
+	version, valid := forkTagVersion(release.TagName)
+	if !valid {
+		return nativeUpdate{}, errors.New("更新服务器没有返回有效的版本号")
+	}
+	if !strings.HasPrefix(release.HTMLURL, forkReleasePrefix) {
+		return nativeUpdate{}, errors.New("更新服务器返回的发布页不属于本项目，已忽略")
+	}
+	suffix := releaseAssetSuffix(goos, goarch, portable)
+	downloadURL := ""
+	for _, asset := range release.Assets {
+		if asset.Name == nativeReleaseAssetName(version, goos, goarch, portable) {
+			downloadURL = asset.BrowserDownloadURL
+			break
+		}
+	}
+	if downloadURL == "" && suffix != "" {
+		for _, asset := range release.Assets {
+			if strings.HasSuffix(asset.Name, suffix) {
+				downloadURL = asset.BrowserDownloadURL
+				break
+			}
+		}
+	}
+	return nativeUpdate{Available: true, Version: version, URL: release.HTMLURL, DownloadURL: downloadURL}, nil
 }
