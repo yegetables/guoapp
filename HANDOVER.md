@@ -1,8 +1,8 @@
 # guoapp 交接记录（青禾学堂外壳版）
 
 > 最后更新：2026-12-07
-> 代码状态：`main`（上游基线 `6e7ee56`），fork 提交：青禾学堂外壳、HPP 运行时、内置 MCP、域名/指纹/线路放宽、模块请求不注入默认头
-> 版本：`2.0.7+123`（已发布 `app-v2.0.7-123`）
+> 代码状态：`main`（上游基线 `853e67c`），fork 提交：青禾学堂外壳、HPP 运行时、内置 MCP、域名/指纹/线路放宽、模块请求不注入默认头、多软件源、站源面板排序、fork 更新检测
+> 版本：`2.0.7+124`（已发布 `app-v2.0.7-124`）
 > 工具链：Flutter 3.47.9 / Dart 3.13.7 / Gradle 9.3.1 / AGP 9.1.0 / JDK 17（Gradle daemon 使用 JBR 25）
 > 参考项目（**只读，不在本机保留**）：[qinghe-xuetang](https://github.com/yegetables/qinghe-xuetang)
 
@@ -840,7 +840,7 @@ HPP 导入默认 `browserFingerprint: true`、`allowEmptyCatalog: true`，插件
 - 插件执行在现有模块沙箱内，可访问任意 http(s) 地址；播放凭证仍只按清单声明域名附加
 - 媒体流证书错误默认放行一次（用户明确接受），只影响媒体流，不放宽普通请求
 - 旧视频 CDN 失效时，插件会先探测 stream 并返回「该视频线路已失效」；`t0.97img.com` 等 CDN 带宽不足时仍可能卡顿，这是站点/CDN 吞吐问题
-- 个别站点在改用浏览器指纹后仍会按出口 IP 风控（实测 4kav 的搜索），属于站点策略，不是适配层问题
+- 个别站点在改用浏览器指纹后仍会按出口 IP 风控（实测 4kav 的搜索、hanime1 的首页；设备 curl 带浏览器 UA 也 403），属于站点策略，不是适配层问题
 - 系统 DNS 失败时才回退 DoH，DoH 优先阿里、其次 Google；部分域名在阿里 DoH 上拿到的是被污染的 A 记录（如 `madou.club` 返回 `108.160.169.175`），这种回退只保证能连上，不保证地址正确
 - 红果 `video_detail` 曾因模块请求被注入 `hongguoduanju.com` 的 Referer/Origin 而返回 403，只能回落网页详情；2.0.7+123 移除默认头注入后实测 200、播放正常
 - 红果设备注册依赖 `log.snssdk.com`；代理规则拦截时注册失败、详情会回落网页，放行 `*.snssdk.com` 后正常
@@ -883,13 +883,41 @@ HPP 导入默认 `browserFingerprint: true`、`allowEmptyCatalog: true`，插件
 - 分集 `videoUrl` 编码为 `播放列表id::分集id`，`resolveMedia` 再拆开并把 `playlistId` 传给插件
 - 没有 `catalog` 但提供 `home.getSections` 的插件，用首页内容填充“全部”
 
-### 16.12 当前模块清单（2.0.7+123）
+### 16.12 当前模块清单（2.0.7+124）
 
 - 内置：`hongguo`（模块 1.0.11，内置 App 版本 7.4.7.32）
 - 官方：`beabox`、`chaoliu`、`dsd`、`duanju-one`、`hanime1`、`heitao`、`huangdou`、`huangju`、`jinguoduanju`、`missav`、`yeguo`
 - HPP：`hpp-huangguo`（本地增强版）、`hpp-avtoday`、`hpp-madou`、`hpp-pornhub`、`hpp-xhamster`
 - 未安装：`sorani`（用户明确不处理）
 - 官方模块安装：按 `guoapp-modules/index` 的 `repo` + `tag` 取 `manifest.json` / `main.js`，走 `module_save`
+
+### 16.13 软件源（索引与 HGHub 订阅）
+
+- 存储：`settings.json` 的 `moduleSources`（`[{id,name,url,type}]`）与 `moduleSourceCurrent`；内置源 id 为 `builtin`，url 为空时走原生内置的 8 个索引镜像。
+- 添加源时用原生 `fetchText` 拉一次 JSON，按 `modules` / `plugins` 字段判定 `index` / `hpp`；索引地址只出现在添加对话框，列表只显示名称与类型。
+- 加载：`index` 源走 `moduleIndex(url)`（原生 `moduleStore`），`hpp` 源走 `HppImporter.subscription`；`HppImporter.textFetcher` 在 `app.dart` 初始化时指向原生 `fetchText`，订阅与插件源码都不再走 Dart `HttpClient`。
+- 安装：索引模块 `prepareModule(indexed, indexUrl)`；HPP 插件 `HppImporter.source` → `convertHpp` → `applyModuleInstall`。
+- HPP 插件模块 id 与原生 `hppModuleID` 规则一致（`hpp-` + 规范化、最长 32）。
+- 删除自定义源会回退官方源；当前源持久化，重启后保持。
+
+### 16.14 全部站源面板
+
+- 长按站源进入编辑：卡片抖动、右上角出现 ×、拖拽时其他卡片以 180ms 动画实时让位，松手保存 `sourceOrder`。
+- × 是禁用（`setSourceEnabled(false)`），不是卸载；卸载仍在模块管理页。
+- 内置红果不显示 ×；禁用当前站源后自动切回红果。
+- 非编辑模式保持原 `GridView`；电视端不启用编辑。
+
+### 16.15 应用更新检测
+
+- 未配置 `UPDATE_SERVER_URL` 时读取 `https://api.github.com/repos/yegetables/guoapp/releases/latest`。
+- tag `app-v2.0.7-124` 解析为版本 `2.0.7+124`，按构建号比较；跳过 draft / prerelease。
+- 按平台后缀匹配资产（如 `-arm64-v8a.apk`），发布页必须属于 `https://github.com/yegetables/guoapp/releases/`。
+- 已发布 `app-v2.0.7-124`；设备版本高于 latest 时显示已是最新。
+
+### 16.16 2.0.7+124 同步上游
+
+- 上游 `853e67c`（#328 Android 10+ ExoPlayer SurfaceView 直通输出、待机功耗）与 `2dec26a`（#323 下载切集预加载与无缝续播）。
+- 冲突 `MainActivity.kt` 按并集解决：保留 `duanju/lifecycle` channel，同时注册 `ExoSurfaceViewFactory`。
 
 ## 17. 插件侧适配与记录
 
