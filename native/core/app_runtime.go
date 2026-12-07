@@ -109,6 +109,7 @@ type nativeInput struct {
 	Device          string                  `json:"device"`
 	File            string                  `json:"file"`
 	URL             string                  `json:"url"`
+	IndexURL        string                  `json:"indexUrl"`
 	Token           string                  `json:"token"`
 	Script          string                  `json:"script"`
 	Allow           bool                    `json:"allow"`
@@ -433,9 +434,9 @@ func nativeDispatch(input nativeInput) (any, error) {
 		items, err := engine.modules()
 		return map[string]any{"items": items}, err
 	case "moduleIndex":
-		return engine.moduleStore(ctx)
+		return engine.moduleStore(ctx, input.URL)
 	case "prepareModule":
-		return engine.prepareModule(ctx, input.File, input.URL, input.Source, input.Bundled)
+		return engine.prepareModule(ctx, input.File, input.URL, input.Source, input.Bundled, input.IndexURL)
 	case "convertHpp":
 		return engine.convertHpp(input.Script)
 	case "moduleProbe":

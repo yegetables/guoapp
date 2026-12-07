@@ -85,9 +85,25 @@ func parseModuleIndex(raw []byte) ([]moduleIndexEntry, error) {
 	return entries, nil
 }
 
-func (engine *nativeEngine) moduleIndex(ctx context.Context) ([]moduleIndexEntry, int, error) {
+func customIndexAddresses(address string) []string {
+	address = strings.TrimSpace(address)
+	if address == "" {
+		return nil
+	}
+	addresses := []string{address}
+	for _, prefix := range releaseMirrorPrefixes {
+		addresses = append(addresses, prefix+address)
+	}
+	return addresses
+}
+
+func (engine *nativeEngine) moduleIndex(ctx context.Context, indexURL string) ([]moduleIndexEntry, int, error) {
+	addresses := moduleIndexAddresses
+	if custom := customIndexAddresses(indexURL); len(custom) > 0 {
+		addresses = custom
+	}
 	var failures []string
-	for mirror, address := range moduleIndexAddresses {
+	for mirror, address := range addresses {
 		raw, err := engine.fetchModuleResource(ctx, address, moduleIndexBytes)
 		if err == nil {
 			var entries []moduleIndexEntry
@@ -100,8 +116,8 @@ func (engine *nativeEngine) moduleIndex(ctx context.Context) ([]moduleIndexEntry
 	return nil, 0, fmt.Errorf("读取模块索引失败：%s", strings.Join(failures, "；"))
 }
 
-func (engine *nativeEngine) moduleStore(ctx context.Context) (map[string]any, error) {
-	entries, _, err := engine.moduleIndex(ctx)
+func (engine *nativeEngine) moduleStore(ctx context.Context, indexURL string) (map[string]any, error) {
+	entries, _, err := engine.moduleIndex(ctx, indexURL)
 	bundled := bundledIndexEntries()
 	if err != nil && len(bundled) == 0 {
 		return nil, err
@@ -114,7 +130,7 @@ func (engine *nativeEngine) moduleStore(ctx context.Context) (map[string]any, er
 	return result, nil
 }
 
-func (engine *nativeEngine) indexedModulePackage(ctx context.Context, id string, bundled bool) ([]byte, error) {
+func (engine *nativeEngine) indexedModulePackage(ctx context.Context, id string, bundled bool, indexURL string) ([]byte, error) {
 	if bundled {
 		modules, _ := readBundledModules()
 		if modules[id].raw == nil {
@@ -122,7 +138,7 @@ func (engine *nativeEngine) indexedModulePackage(ctx context.Context, id string,
 		}
 		return zipModuleFiles(modules[id].raw, modules[id].code)
 	}
-	entries, mirror, err := engine.moduleIndex(ctx)
+	entries, mirror, err := engine.moduleIndex(ctx, indexURL)
 	if err != nil {
 		return nil, err
 	}

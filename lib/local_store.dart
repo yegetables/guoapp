@@ -16,6 +16,14 @@ import 'playback_preferences.dart';
 import 'theme_color.dart';
 import 'webdav_sync_data.dart';
 
+class ModuleSourceConfig {
+  const ModuleSourceConfig({required this.id, required this.name, required this.url});
+
+  final String id;
+  final String name;
+  final String url;
+}
+
 const _usersFile = LocalFiles.marker;
 const _settingsFile = 'settings.json';
 const _displayModes = {'auto', 'television', 'phone', 'pad', 'window'};
@@ -511,6 +519,51 @@ class LocalStore extends ChangeNotifier {
       if (epoch != _epoch) throw StateError(tr('当前用户已变更，请重试'));
       final switches = {..._map(_settings['sourceSwitches']), source: enabled};
       await _saveSettings({..._settings, 'sourceSwitches': switches});
+    });
+  }
+
+  List<ModuleSourceConfig> get moduleSources {
+    final sources = <ModuleSourceConfig>[];
+    for (final row in _list(_settings['moduleSources'])) {
+      final map = _map(row);
+      final id = '${map['id'] ?? ''}'.trim();
+      final name = '${map['name'] ?? ''}'.trim();
+      final url = '${map['url'] ?? ''}'.trim();
+      if (id.isEmpty || name.isEmpty || url.isEmpty) continue;
+      sources.add(ModuleSourceConfig(id: id, name: name, url: url));
+    }
+    return sources;
+  }
+
+  String get moduleSourceCurrent {
+    final id = '${_settings['moduleSourceCurrent'] ?? ''}'.trim();
+    return moduleSources.any((source) => source.id == id) ? id : 'builtin';
+  }
+
+  String get moduleSourceCurrentUrl {
+    final id = moduleSourceCurrent;
+    for (final source in moduleSources) {
+      if (source.id == id) return source.url;
+    }
+    return '';
+  }
+
+  Future<void> saveModuleSources(
+    List<ModuleSourceConfig> sources,
+    String current,
+  ) {
+    final epoch = _epoch;
+    return _queue(() async {
+      _requireAdmin();
+      if (epoch != _epoch) throw StateError(tr('当前用户已变更，请重试'));
+      await _saveSettings({
+        ..._settings,
+        'moduleSources': [
+          for (final source in sources)
+            {'id': source.id, 'name': source.name, 'url': source.url},
+        ],
+        'moduleSourceCurrent': current,
+      });
     });
   }
 

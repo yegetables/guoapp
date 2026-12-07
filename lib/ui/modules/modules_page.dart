@@ -140,11 +140,24 @@ class _ModulesPageState extends State<ModulesPage>
       _indexError = null;
     });
     try {
-      final index = await _repository.moduleIndex();
+      final index = await _repository.moduleIndex(
+        url: _store.moduleSourceCurrentUrl,
+      );
       if (mounted) setState(() => _index = index);
     } catch (failure) {
       if (mounted) setState(() => _indexError = '$failure');
     }
+  }
+
+  Future<void> _openSources() async {
+    final changed = await showDialog<bool>(
+      context: context,
+      builder: (_) => _ModuleSourcesDialog(
+        store: _store,
+        repository: _repository,
+      ),
+    );
+    if (changed == true) await _loadIndex();
   }
 
   void _show(String message) {
@@ -173,6 +186,7 @@ class _ModulesPageState extends State<ModulesPage>
       await _repository.prepareModule(
         indexed: entry.id,
         bundled: entry.bundled,
+        indexUrl: _store.moduleSourceCurrentUrl,
       ),
     ),
   );
@@ -215,6 +229,7 @@ class _ModulesPageState extends State<ModulesPage>
               _store.profile.admin &&
               !_store.locked &&
               _store.profileEpoch == epoch,
+          indexUrl: _store.moduleSourceCurrentUrl,
         )).message,
       ),
     );
@@ -819,7 +834,15 @@ class _ModulesPageState extends State<ModulesPage>
         : Scaffold(
             appBar: AppBar(
               title: Text(tr('模块')),
-              actions: [?_refreshButton(), const SizedBox(width: 8)],
+              actions: [
+                IconButton(
+                  onPressed: _openSources,
+                  tooltip: tr('软件源'),
+                  icon: const Icon(Icons.dns_outlined),
+                ),
+                ?_refreshButton(),
+                const SizedBox(width: 8),
+              ],
               bottom: PreferredSize(
                 preferredSize: const Size.fromHeight(48),
                 child: _tabBar(),
@@ -1653,5 +1676,254 @@ class _Note extends StatelessWidget {
         height: 1.6,
       ),
     ),
+  );
+}
+
+class _ModuleSourcesDialog extends StatefulWidget {
+  const _ModuleSourcesDialog({required this.store, required this.repository});
+
+  final LocalStore store;
+  final AppRepository repository;
+
+  @override
+  State<_ModuleSourcesDialog> createState() => _ModuleSourcesDialogState();
+}
+
+class _ModuleSourcesDialogState extends State<_ModuleSourcesDialog> {
+  late List<ModuleSourceConfig> _sources = [...widget.store.moduleSources];
+  late String _current = widget.store.moduleSourceCurrent;
+  bool _busy = false;
+
+  void _toast(String message) {
+    if (mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
+  Future<void> _select(String id) async {
+    if (_busy || id == _current) return;
+    setState(() => _busy = true);
+    try {
+      await widget.store.saveModuleSources(_sources, id);
+      if (mounted) setState(() => _current = id);
+    } catch (failure) {
+      _toast('$failure');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _remove(ModuleSourceConfig source) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final next = [
+        for (final item in _sources)
+          if (item.id != source.id) item,
+      ];
+      final current = _current == source.id ? 'builtin' : _current;
+      await widget.store.saveModuleSources(next, current);
+      if (mounted) {
+        setState(() {
+          _sources = next;
+          _current = current;
+        });
+      }
+    } catch (failure) {
+      _toast('$failure');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _add() async {
+    final source = await showDialog<ModuleSourceConfig>(
+      context: context,
+      builder: (_) => _AddModuleSourceDialog(repository: widget.repository),
+    );
+    if (source == null) return;
+    setState(() => _busy = true);
+    try {
+      final next = [..._sources, source];
+      await widget.store.saveModuleSources(next, source.id);
+      if (mounted) {
+        setState(() {
+          _sources = next;
+          _current = source.id;
+        });
+      }
+    } catch (failure) {
+      _toast('$failure');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _tile({
+    required String id,
+    required String name,
+    String? subtitle,
+    VoidCallback? onRemove,
+  }) => ListTile(
+    leading: Icon(
+      id == _current ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+    ),
+    title: Text(name),
+    subtitle: subtitle == null ? null : Text(subtitle),
+    onTap: _busy ? null : () => _select(id),
+    trailing: onRemove == null
+        ? null
+        : IconButton(
+            tooltip: tr('删除'),
+            onPressed: _busy ? null : onRemove,
+            icon: const Icon(Icons.delete_outline),
+          ),
+  );
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(tr('软件源')),
+    content: SizedBox(
+      width: 420,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _tile(id: 'builtin', name: tr('官方源'), subtitle: tr('内置')),
+            for (final source in _sources)
+              _tile(
+                id: source.id,
+                name: source.name,
+                onRemove: () => _remove(source),
+              ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: _busy ? null : _add,
+        child: Text(tr('添加软件源')),
+      ),
+      FilledButton(
+        onPressed: _busy ? null : () => Navigator.pop(context, true),
+        child: Text(tr('完成')),
+      ),
+    ],
+  );
+}
+
+class _AddModuleSourceDialog extends StatefulWidget {
+  const _AddModuleSourceDialog({required this.repository});
+
+  final AppRepository repository;
+
+  @override
+  State<_AddModuleSourceDialog> createState() => _AddModuleSourceDialogState();
+}
+
+class _AddModuleSourceDialogState extends State<_AddModuleSourceDialog> {
+  final _name = TextEditingController();
+  final _url = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _url.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final name = _name.text.trim();
+    final url = _url.text.trim();
+    if (name.isEmpty || url.isEmpty) {
+      setState(() => _error = tr('请填写名称和索引地址'));
+      return;
+    }
+    if (!url.startsWith('https://') && !url.startsWith('http://')) {
+      setState(() => _error = tr('索引地址需要以 http:// 或 https:// 开头'));
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final index = await widget.repository.moduleIndex(url: url);
+      if (!mounted) return;
+      if (index.entries.isEmpty) {
+        setState(() {
+          _busy = false;
+          _error = tr('索引里没有可用的模块');
+        });
+        return;
+      }
+      Navigator.pop(
+        context,
+        ModuleSourceConfig(
+          id: 'src-${DateTime.now().millisecondsSinceEpoch}',
+          name: name,
+          url: url,
+        ),
+      );
+    } catch (failure) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = '$failure';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(tr('添加软件源')),
+    content: SizedBox(
+      width: 420,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _name,
+            autofocus: true,
+            decoration: InputDecoration(labelText: tr('名称')),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _url,
+            keyboardType: TextInputType.url,
+            decoration: InputDecoration(labelText: tr('索引地址')),
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
+          ),
+          if (_error case final error?) ...[
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                error,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+          ],
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: _busy ? null : () => Navigator.pop(context),
+        child: Text(tr('取消')),
+      ),
+      FilledButton(
+        onPressed: _busy ? null : _submit,
+        child: Text(_busy ? tr('正在校验') : tr('添加')),
+      ),
+    ],
   );
 }

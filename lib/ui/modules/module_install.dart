@@ -51,6 +51,7 @@ Future<({int succeeded, int failed, String message})> installIndexedModules(
   bool enable = true,
   String? verb,
   bool Function()? canContinue,
+  String indexUrl = '',
 }) async {
   final failures = <String>[];
   final notices = <String>[];
@@ -64,6 +65,7 @@ Future<({int succeeded, int failed, String message})> installIndexedModules(
         await repository.prepareModule(
           indexed: entry.id,
           bundled: entry.bundled,
+          indexUrl: indexUrl,
         ),
         enable: enable,
       );
@@ -157,6 +159,7 @@ Future<void> offerRestoredModules(
     enable: false,
     canContinue: () =>
         store.profile.admin && !store.locked && store.profileEpoch == epoch,
+    indexUrl: store.moduleSourceCurrentUrl,
   );
   if (context.mounted && store.profileEpoch == epoch) {
     messenger.showSnackBar(SnackBar(content: Text(result.message)));

@@ -114,6 +114,7 @@ Future<void> checkModuleUpdatesAtStartup(
         verb: tr('更新'),
         canContinue: () =>
             store.profile.admin && !store.locked && store.profileEpoch == epoch,
+        indexUrl: store.moduleSourceCurrentUrl,
       );
       if (allowed() && store.profileEpoch == epoch) {
         final text = result.succeeded == 0 && result.failed > 0

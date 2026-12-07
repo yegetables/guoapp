@@ -238,13 +238,14 @@ abstract class AppRepository {
   }) async => [CatalogCategory.all];
   bool get supportsSourceManagement => false;
   Future<List<SourceModule>> modules() async => const [];
-  Future<ModuleStore> moduleIndex() async =>
+  Future<ModuleStore> moduleIndex({String url = ''}) async =>
       throw AppFailure(tr('当前环境不支持模块商店'));
   Future<SourceModule> prepareModule({
     String file = '',
     String url = '',
     String indexed = '',
     bool bundled = false,
+    String indexUrl = '',
   }) async => throw AppFailure(tr('当前环境不支持安装模块'));
   Future<SourceModule> convertHpp(String source) async =>
       throw AppFailure(tr('当前环境不支持插件导入'));
@@ -1119,9 +1120,9 @@ class NativeRepository extends AppRepository {
   }
 
   @override
-  Future<ModuleStore> moduleIndex() async {
+  Future<ModuleStore> moduleIndex({String url = ''}) async {
     _adminPermission();
-    final result = await _call({'action': 'moduleIndex'});
+    final result = await _call({'action': 'moduleIndex', 'url': url});
     return ModuleStore([
       for (final row in result['items'] as List? ?? const [])
         ModuleIndexEntry.fromJson(Map<String, dynamic>.from(row as Map)),
@@ -1134,6 +1135,7 @@ class NativeRepository extends AppRepository {
     String url = '',
     String indexed = '',
     bool bundled = false,
+    String indexUrl = '',
   }) async {
     _adminPermission();
     return SourceModule.fromJson(
@@ -1143,6 +1145,7 @@ class NativeRepository extends AppRepository {
         'url': url,
         'source': indexed,
         'bundled': bundled,
+        'indexUrl': indexUrl,
       }),
     );
   }
