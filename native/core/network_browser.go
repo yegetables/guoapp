@@ -210,7 +210,9 @@ func (transport *browserTransport) shouldUpgrade(request *http.Request, response
 	if moduleRequestSource(request) == "" || response == nil {
 		return false
 	}
-	if response.StatusCode != http.StatusForbidden && response.StatusCode != http.StatusServiceUnavailable {
+	if response.StatusCode != http.StatusForbidden &&
+		response.StatusCode != http.StatusServiceUnavailable &&
+		response.StatusCode != http.StatusUnavailableForLegalReasons {
 		return false
 	}
 	if response.Header.Get("Cf-Mitigated") != "" ||

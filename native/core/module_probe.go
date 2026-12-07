@@ -32,6 +32,9 @@ func (engine *nativeEngine) moduleProbe(input nativeInput) (any, error) {
 			page = 1
 		}
 		items, more, err := provider.CatalogPage(ctx, page, input.Category)
+		if err == nil {
+			engine.rememberCatalog(source, items)
+		}
 		return map[string]any{"items": items, "hasMore": more, "page": page}, err
 	case "search":
 		searcher, ok := providerAs[Searcher](provider)
@@ -50,6 +53,11 @@ func (engine *nativeEngine) moduleProbe(input nativeInput) (any, error) {
 			return nil, errors.New("需要 item")
 		}
 		drama, chapters, err := provider.Detail(ctx, item)
+		if err == nil && coverText(drama.Cover) == "" {
+			if cover := engine.cachedCover(drama); cover != "" {
+				drama.Cover = cover
+			}
+		}
 		return map[string]any{"drama": drama, "chapters": chapters}, err
 	case "cover":
 		item := strings.TrimSpace(input.Item)
@@ -101,4 +109,50 @@ func (engine *nativeEngine) moduleProbe(input nativeInput) (any, error) {
 	default:
 		return nil, errors.New("不支持的调试命令")
 	}
+}
+
+func coverText(value any) string {
+	text, ok := value.(string)
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(text)
+}
+
+// cachedCover 用列表缓存的封面补全详情接口没返回封面的站源。
+func (engine *nativeEngine) cachedCover(drama Drama) string {
+	id := strings.TrimSpace(drama.ID)
+	sourceID := strings.TrimSpace(drama.SourceID)
+	if id == "" && sourceID == "" {
+		return ""
+	}
+	engine.mu.Lock()
+	defer engine.mu.Unlock()
+	for _, list := range engine.catalogs {
+		for index := range list {
+			entry := list[index]
+			if id != "" {
+				if entry.ID != id {
+					continue
+				}
+			} else if sourceID == "" || entry.SourceID != sourceID {
+				continue
+			}
+			if cover := strings.TrimSpace(entry.Cover); cover != "" {
+				return cover
+			}
+		}
+	}
+	return ""
+}
+
+// rememberCatalog 把调试时拉到的列表放进内存缓存，供详情回填封面使用。
+func (engine *nativeEngine) rememberCatalog(source string, items []Drama) {
+	library := make([]LibraryDrama, 0, len(items))
+	for _, item := range items {
+		library = append(library, NativeNormalize(item))
+	}
+	engine.mu.Lock()
+	engine.catalogs[source] = mergeNativeCatalog(engine.catalogs[source], library)
+	engine.mu.Unlock()
 }

@@ -1,5 +1,14 @@
 # 更新日志
 
+## 2.0.7+121
+
+开发快照，需在实机验证。
+
+- `module_debug` 的 detail/playback 可直接使用列表返回的带站源前缀 id，detail 额外返回 `chapterCount` 与 `hasCover`。
+- 模块详情没有返回封面时，用列表缓存回填，MCP 输出不再为空。
+- 原生模块 GET/HEAD 的自动指纹重试扩展到 451，与 403/503 一致；POST 仍需 Cloudflare 特征。
+- 红果模块放宽章节视频 ID 校验，非数字 ID 交给网页取流；红果模块版本升至 1.0.10。
+
 每个版本一节，标题为 `pubspec.yaml` 中的完整版本号。发布工作流会把对应一节写入 GitHub Release 说明。
 
 ## 2.0.7+120

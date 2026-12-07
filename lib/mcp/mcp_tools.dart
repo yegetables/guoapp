@@ -664,17 +664,11 @@ class McpTools {
     ],
   };
 
-  /// 去掉 catalog 返回的 `<source>:` 前缀，让 module_debug 能直接复用列表里的 id。
-  String _stripSourcePrefix(String value, String source) {
-    final prefix = '$source:';
-    return value.startsWith(prefix) ? value.substring(prefix.length) : value;
-  }
-
   Future<Object?> _moduleDebug(Map<String, Object?> arguments) async {
     final source = _text(arguments, 'source');
     if (!validSourceId(source)) throw const McpToolFailure('站源 id 无效');
     final action = _text(arguments, 'action');
-    final item = _stripSourcePrefix(_text(arguments, 'item'), source);
+    final item = stripModuleSourcePrefix(_text(arguments, 'item'), source);
     final episode = _text(arguments, 'episode');
     final started = DateTime.now().toUtc().subtract(const Duration(seconds: 1));
     final result = <String, Object?>{};
@@ -808,4 +802,10 @@ class McpTools {
 
   Future<String> _supportDirectory() async =>
       (await getApplicationSupportDirectory()).path;
+}
+
+/// 去掉 catalog 返回的 `<source>:` 前缀，让 module_debug 能直接复用列表里的 id。
+String stripModuleSourcePrefix(String value, String source) {
+  final prefix = '$source:';
+  return value.startsWith(prefix) ? value.substring(prefix.length) : value;
 }

@@ -826,7 +826,7 @@ HPP 导入默认 `browserFingerprint: true`、`allowEmptyCatalog: true`，插件
 - **访问限制**：模块抓取不再校验 `manifest.hosts`，镜像、发布页、CDN 自动放行；播放凭证仍只按清单声明域名和 `mediaAuthPaths` 附加。
 - **UI**：模块详情展示「已发现域名」和当前线路，可清除记录；不再有「允许访问新域名」开关。
 - **MCP**：`module_hosts` 返回已发现域名和当前线路，不再提供 allow/global 参数。
-- **浏览器指纹**：HPP 默认走 Chrome 指纹，覆盖模块所有域名和 GET/POST/HEAD；原生模块的 GET/HEAD 遇到任何 403/503 自动切指纹重试一次，POST 仅在带 Cloudflare 特征时重试；成功后记住 source+host。
+- **浏览器指纹**：HPP 默认走 Chrome 指纹，覆盖模块所有域名和 GET/POST/HEAD；原生模块的 GET/HEAD 遇到 403/451/503 自动切指纹重试一次，POST 仅在带 Cloudflare 特征时重试；成功后记住 source+host。
 - **实测**：临时原生模块显式带 `User-Agent: Go-http-client/2.0` 请求 `https://hanime1.me/`，第一次 403，随后自动指纹返回 200，日志为 `module.fingerprint ... 检测到浏览器校验，改用浏览器指纹`；麻豆（`hpp-madou`）此前返回 451，属同一类客户端指纹拦截，改用指纹后分类与列表正常。
 - **线路**：适配层优先询问 `endpoints.candidates`，按可用性排序并缓存 10 分钟；当前线路网络失败或 5xx 时自动切下一条。`preferredSite` 只作为没有线路能力时的兜底。
 - **日志**：`module.host`、`module.loaded`、`module.empty_catalog`、`network.browser_request`、`module.fingerprint`、`endpoint` / `endpoint switch`。
@@ -841,6 +841,7 @@ HPP 导入默认 `browserFingerprint: true`、`allowEmptyCatalog: true`，插件
 - 旧视频 CDN 失效时，插件会先探测 stream 并返回「该视频线路已失效」；`t0.97img.com` 等 CDN 带宽不足时仍可能卡顿，这是站点/CDN 吞吐问题
 - 个别站点在改用浏览器指纹后仍会按出口 IP 风控（实测 4kav 的搜索），属于站点策略，不是适配层问题
 - 系统 DNS 失败时才回退 DoH，DoH 优先阿里、其次 Google；部分域名在阿里 DoH 上拿到的是被污染的 A 记录（如 `madou.club` 返回 `108.160.169.175`），这种回退只保证能连上，不保证地址正确
+- 红果 App 详情接口 `POST /novel/player/video_detail/v1/` 返回 403 时只能回落到网页详情，网页集是加密 ID，可能无法播放；实测注册域名 `log.snssdk.com` 在当前代理规则下连接失败（`code=000`），业务域名 `fqnovel.com` 正常，需先在代理里放行 `snssdk.com` 再判断签名问题
 
 ### 16.6 模块运行时变化
 

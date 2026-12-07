@@ -30,6 +30,12 @@ func TestBrowserUpgradesModule403WithoutCloudflare(t *testing.T) {
 	if !transport.shouldUpgrade(request(http.MethodHead, "module"), response(503, http.Header{})) {
 		t.Fatal("模块 HEAD 503 应尝试浏览器指纹")
 	}
+	if !transport.shouldUpgrade(request(http.MethodGet, "module"), response(451, http.Header{})) {
+		t.Fatal("模块 GET 451 应尝试浏览器指纹")
+	}
+	if transport.shouldUpgrade(request(http.MethodPost, "module"), response(451, http.Header{})) {
+		t.Fatal("模块 POST 451 不应自动重试")
+	}
 	if transport.shouldUpgrade(request(http.MethodPost, "module"), response(403, http.Header{})) {
 		t.Fatal("模块 POST 403 不应自动重试")
 	}
