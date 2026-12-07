@@ -164,7 +164,7 @@ module.exports = {
 	}
 }
 
-func TestModuleFetchAddsDefaultHeaders(t *testing.T) {
+func TestModuleFetchKeepsModuleHeaders(t *testing.T) {
 	directory := writeTestModule(t, `{"id":"headertest","name":"请求头测试","runtime":"js","api":1,"adult":false,"baseUrl":"https://site.example.invalid"}`, `
 module.exports = {
   categories() {
@@ -185,14 +185,10 @@ module.exports = {
 		t.Fatalf("requests = %d", len(host.requests))
 	}
 	header := host.requests[0].Header
-	if header["Referer"] != "https://site.example.invalid/" {
-		t.Fatalf("Referer = %q", header["Referer"])
-	}
-	if header["Origin"] != "https://site.example.invalid" {
-		t.Fatalf("Origin = %q", header["Origin"])
-	}
-	if header["User-Agent"] != UserAgent {
-		t.Fatalf("User-Agent = %q", header["User-Agent"])
+	for _, name := range []string{"Referer", "Origin", "User-Agent"} {
+		if header[name] != "" {
+			t.Fatalf("%s 不应由 App 注入，实际 %q", name, header[name])
+		}
 	}
 }
 

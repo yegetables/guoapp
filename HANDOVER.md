@@ -827,6 +827,7 @@ HPP 导入默认 `browserFingerprint: true`、`allowEmptyCatalog: true`，插件
 - **UI**：模块详情展示「已发现域名」和当前线路，可清除记录；不再有「允许访问新域名」开关。
 - **MCP**：`module_hosts` 返回已发现域名和当前线路，不再提供 allow/global 参数。
 - **浏览器指纹**：HPP 默认走 Chrome 指纹，覆盖模块所有域名和 GET/POST/HEAD；原生模块的 GET/HEAD 遇到 403/451/503 自动切指纹重试一次，POST 仅在带 Cloudflare 特征时重试；成功后记住 source+host。
+- **请求头**：App 不再给模块请求自动补 `Referer`/`Origin`/`User-Agent`，也不在缺省时补站点 referer；模块请求原样发出，只有失败后才走指纹或线路兜底。红果的 `video_detail` 曾因此被塞入 `hongguoduanju.com` 的 Origin/Referer 而返回 403。
 - **实测**：临时原生模块显式带 `User-Agent: Go-http-client/2.0` 请求 `https://hanime1.me/`，第一次 403，随后自动指纹返回 200，日志为 `module.fingerprint ... 检测到浏览器校验，改用浏览器指纹`；麻豆（`hpp-madou`）此前返回 451，属同一类客户端指纹拦截，改用指纹后分类与列表正常。
 - **线路**：适配层优先询问 `endpoints.candidates`，按可用性排序并缓存 10 分钟；当前线路网络失败或 5xx 时自动切下一条。`preferredSite` 只作为没有线路能力时的兜底。
 - **日志**：`module.host`、`module.loaded`、`module.empty_catalog`、`network.browser_request`、`module.fingerprint`、`endpoint` / `endpoint switch`。
