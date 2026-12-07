@@ -435,6 +435,12 @@ func nativeDispatch(input nativeInput) (any, error) {
 		return map[string]any{"items": items}, err
 	case "moduleIndex":
 		return engine.moduleStore(ctx, input.URL)
+	case "fetchText":
+		raw, err := engine.fetchModuleResource(ctx, input.URL, 2<<20)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"text": string(raw)}, nil
 	case "prepareModule":
 		return engine.prepareModule(ctx, input.File, input.URL, input.Source, input.Bundled, input.IndexURL)
 	case "convertHpp":

@@ -26,6 +26,8 @@ class HppImporter {
   static const _userAgent =
       'Mozilla/5.0 (Linux; Android 14) guoapp-hpp-import/1.0';
 
+  static Future<String> Function(Uri uri)? textFetcher;
+
   static bool looksLikePlugin(String address) {
     final uri = Uri.tryParse(address.trim());
     if (uri == null) return false;
@@ -83,6 +85,10 @@ class HppImporter {
   }
 
   static Future<String> _fetch(Uri uri) async {
+    final fetcher = textFetcher;
+    if (fetcher != null) {
+      return fetcher(uri);
+    }
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15)
       ..userAgent = _userAgent;

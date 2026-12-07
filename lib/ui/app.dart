@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import '../app_build.dart';
+import '../hpp/hpp_import.dart';
 import '../app_device.dart';
 import '../app_language.dart';
 import '../background_downloads.dart';
@@ -75,6 +76,7 @@ class _DuanjuAppState extends State<DuanjuApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    HppImporter.textFetcher = (uri) => widget.repository.fetchText('$uri');
     WidgetsBinding.instance.addObserver(this);
     _lifecycleChannel.setMethodCallHandler(_lifecycleMessage);
     FocusManager.instance

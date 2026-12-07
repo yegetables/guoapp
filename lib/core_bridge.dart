@@ -240,6 +240,8 @@ abstract class AppRepository {
   Future<List<SourceModule>> modules() async => const [];
   Future<ModuleStore> moduleIndex({String url = ''}) async =>
       throw AppFailure(tr('当前环境不支持模块商店'));
+  Future<String> fetchText(String url) async =>
+      throw AppFailure(tr('当前环境不支持网络请求'));
   Future<SourceModule> prepareModule({
     String file = '',
     String url = '',
@@ -1127,6 +1129,13 @@ class NativeRepository extends AppRepository {
       for (final row in result['items'] as List? ?? const [])
         ModuleIndexEntry.fromJson(Map<String, dynamic>.from(row as Map)),
     ], warning: result['warning'] as String? ?? '');
+  }
+
+  @override
+  Future<String> fetchText(String url) async {
+    _adminPermission();
+    final result = await _call({'action': 'fetchText', 'url': url});
+    return '${result['text'] ?? ''}';
   }
 
   @override

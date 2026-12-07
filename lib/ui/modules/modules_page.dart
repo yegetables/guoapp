@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -1943,17 +1944,32 @@ class _AddModuleSourceDialogState extends State<_AddModuleSourceDialog> {
       _error = null;
     });
     try {
-      var type = 'index';
-      var valid = false;
+      final text = await widget.repository.fetchText(url);
+      Object? decoded;
       try {
-        final index = await widget.repository.moduleIndex(url: url);
-        valid = index.entries.isNotEmpty;
-      } catch (_) {}
-      if (!valid) {
-        final plugins = await HppImporter.subscription(url);
-        valid = plugins.isNotEmpty;
-        type = 'hpp';
+        decoded = jsonDecode(text);
+      } on FormatException {
+        decoded = null;
       }
+      var type = '';
+      if (decoded is Map) {
+        if (decoded['plugins'] is List) {
+          type = 'hpp';
+        } else if (decoded['modules'] is List) {
+          type = 'index';
+        }
+      }
+      if (!mounted) return;
+      if (type.isEmpty) {
+        setState(() {
+          _busy = false;
+          _error = tr('这不是有效的索引或订阅清单');
+        });
+        return;
+      }
+      final valid = type == 'hpp'
+          ? HppImporter.parseSubscription(decoded, Uri.parse(url)).isNotEmpty
+          : (await widget.repository.moduleIndex(url: url)).entries.isNotEmpty;
       if (!mounted) return;
       if (!valid) {
         setState(() {
