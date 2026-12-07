@@ -75,6 +75,7 @@ class _ModulesPageState extends State<ModulesPage>
   List<String>? _moving;
   String? _error;
   ModuleStore? _index;
+  List<HppPluginRef>? _hppPlugins;
   String? _indexError;
   bool _busy = false;
   var _revision = 0;
@@ -137,9 +138,17 @@ class _ModulesPageState extends State<ModulesPage>
   Future<void> _loadIndex() async {
     setState(() {
       _index = null;
+      _hppPlugins = null;
       _indexError = null;
     });
     try {
+      if (_store.moduleSourceCurrentType == 'hpp') {
+        final plugins = await HppImporter.subscription(
+          _store.moduleSourceCurrentUrl,
+        );
+        if (mounted) setState(() => _hppPlugins = plugins);
+        return;
+      }
       final index = await _repository.moduleIndex(
         url: _store.moduleSourceCurrentUrl,
       );
@@ -533,7 +542,87 @@ class _ModulesPageState extends State<ModulesPage>
     ]);
   }
 
+  Widget _hppCatalogTab(List<HppPluginRef> plugins) {
+    final installed = {for (final module in _modules ?? const []) module.id};
+    final enabled = _canInstall;
+    final pending = [
+      for (final plugin in plugins)
+        if (!installed.contains(hppPluginModuleId(plugin))) plugin,
+    ];
+    return _list([
+      if (_indexError case final error?)
+        _Note(error)
+      else if (_modules == null)
+        const _Loading()
+      else ...[
+        if (enabled && pending.isNotEmpty)
+          SettingsCard(
+            children: [
+              SettingsTile(
+                icon: Icons.download_rounded,
+                title: tr('安装全部插件'),
+                subtitle: tr('订阅里还有 {0} 个插件', [pending.length]),
+                enabled: enabled,
+                onTap: () => _installHppPlugins(pending),
+              ),
+            ],
+          ),
+        for (final plugin in plugins)
+          SettingsCard(
+            children: [
+              SettingsTile(
+                icon: Icons.extension_outlined,
+                title: plugin.name.isEmpty ? plugin.id : plugin.name,
+                subtitle: [
+                  if (plugin.version.isNotEmpty) 'v${plugin.version}',
+                  if (plugin.description.isNotEmpty) plugin.description,
+                ].join(' · '),
+                trailing: installed.contains(hppPluginModuleId(plugin))
+                    ? Text(tr('已安装'))
+                    : null,
+                enabled:
+                    enabled && !installed.contains(hppPluginModuleId(plugin)),
+                onTap: enabled && !installed.contains(hppPluginModuleId(plugin))
+                    ? () => _installHppPlugins([plugin])
+                    : null,
+              ),
+            ],
+          ),
+      ],
+    ]);
+  }
+
+  Future<void> _installHppPlugins(List<HppPluginRef> plugins) => _run(() async {
+    final failures = <String>[];
+    var imported = 0;
+    for (final plugin in plugins) {
+      final label = plugin.name.isEmpty ? plugin.url : plugin.name;
+      try {
+        final source = await HppImporter.source(plugin.url);
+        final module = await _repository.convertHpp(source);
+        final warning = await applyModuleInstall(_repository, _store, module);
+        imported++;
+        if (warning != null) failures.add(warning);
+      } catch (failure) {
+        failures.add('$label：$failure');
+      }
+    }
+    if (failures.isEmpty) {
+      _show(tr('已导入 {0} 个 HPP 插件', ['$imported']));
+    } else {
+      _show(
+        tr('已导入 {0} 个，失败 {1} 个：{2}', [
+          '$imported',
+          '${failures.length}',
+          failures.join('；'),
+        ]),
+      );
+    }
+  });
+
   Widget _catalogTab({required bool bundled}) {
+    final hpp = _hppPlugins;
+    if (!bundled && hpp != null) return _hppCatalogTab(hpp);
     final enabled = _canInstall;
     final installed = {for (final module in _modules ?? const []) module.id};
     final missing = _missingSources(_store, _repository);
@@ -1796,6 +1885,7 @@ class _ModuleSourcesDialogState extends State<_ModuleSourcesDialog> {
               _tile(
                 id: source.id,
                 name: source.name,
+                subtitle: source.type == 'hpp' ? tr('HPP 订阅') : tr('索引源'),
                 onRemove: () => _remove(source),
               ),
           ],
@@ -1853,12 +1943,22 @@ class _AddModuleSourceDialogState extends State<_AddModuleSourceDialog> {
       _error = null;
     });
     try {
-      final index = await widget.repository.moduleIndex(url: url);
+      var type = 'index';
+      var valid = false;
+      try {
+        final index = await widget.repository.moduleIndex(url: url);
+        valid = index.entries.isNotEmpty;
+      } catch (_) {}
+      if (!valid) {
+        final plugins = await HppImporter.subscription(url);
+        valid = plugins.isNotEmpty;
+        type = 'hpp';
+      }
       if (!mounted) return;
-      if (index.entries.isEmpty) {
+      if (!valid) {
         setState(() {
           _busy = false;
-          _error = tr('索引里没有可用的模块');
+          _error = tr('索引或订阅里没有可用的模块');
         });
         return;
       }
@@ -1868,6 +1968,7 @@ class _AddModuleSourceDialogState extends State<_AddModuleSourceDialog> {
           id: 'src-${DateTime.now().millisecondsSinceEpoch}',
           name: name,
           url: url,
+          type: type,
         ),
       );
     } catch (failure) {
@@ -1926,4 +2027,20 @@ class _AddModuleSourceDialogState extends State<_AddModuleSourceDialog> {
       ),
     ],
   );
+}
+
+String hppPluginModuleId(HppPluginRef plugin) {
+  var raw = plugin.id.trim().toLowerCase();
+  if (raw.isEmpty) raw = plugin.name.trim().toLowerCase();
+  for (final prefix in ['hghub.', 'hghub-', 'hpp.', 'hpp-']) {
+    if (raw.startsWith(prefix)) {
+      raw = raw.substring(prefix.length);
+      break;
+    }
+  }
+  raw = raw.replaceAll(RegExp(r'[^a-z0-9]+'), '-');
+  raw = raw.replaceAll(RegExp(r'^-+|-+$'), '');
+  if (raw.isEmpty) raw = 'plugin';
+  if (raw.length > 32) raw = raw.substring(0, 32);
+  return 'hpp-$raw';
 }

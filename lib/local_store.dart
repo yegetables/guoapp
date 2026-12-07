@@ -17,11 +17,17 @@ import 'theme_color.dart';
 import 'webdav_sync_data.dart';
 
 class ModuleSourceConfig {
-  const ModuleSourceConfig({required this.id, required this.name, required this.url});
+  const ModuleSourceConfig({
+    required this.id,
+    required this.name,
+    required this.url,
+    this.type = 'index',
+  });
 
   final String id;
   final String name;
   final String url;
+  final String type;
 }
 
 const _usersFile = LocalFiles.marker;
@@ -529,8 +535,16 @@ class LocalStore extends ChangeNotifier {
       final id = '${map['id'] ?? ''}'.trim();
       final name = '${map['name'] ?? ''}'.trim();
       final url = '${map['url'] ?? ''}'.trim();
+      final type = '${map['type'] ?? 'index'}'.trim();
       if (id.isEmpty || name.isEmpty || url.isEmpty) continue;
-      sources.add(ModuleSourceConfig(id: id, name: name, url: url));
+      sources.add(
+        ModuleSourceConfig(
+          id: id,
+          name: name,
+          url: url,
+          type: type == 'hpp' ? 'hpp' : 'index',
+        ),
+      );
     }
     return sources;
   }
@@ -548,6 +562,14 @@ class LocalStore extends ChangeNotifier {
     return '';
   }
 
+  String get moduleSourceCurrentType {
+    final id = moduleSourceCurrent;
+    for (final source in moduleSources) {
+      if (source.id == id) return source.type;
+    }
+    return 'index';
+  }
+
   Future<void> saveModuleSources(
     List<ModuleSourceConfig> sources,
     String current,
@@ -560,7 +582,12 @@ class LocalStore extends ChangeNotifier {
         ..._settings,
         'moduleSources': [
           for (final source in sources)
-            {'id': source.id, 'name': source.name, 'url': source.url},
+            {
+              'id': source.id,
+              'name': source.name,
+              'url': source.url,
+              'type': source.type,
+            },
         ],
         'moduleSourceCurrent': current,
       });
