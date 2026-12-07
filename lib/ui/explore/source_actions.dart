@@ -9,6 +9,16 @@ import '../shell/app_shell.dart';
 import '../widgets/choice_panel.dart';
 
 Future<void> pickSource(BuildContext anchor, LocalStore store) async {
+  final edit = store.profile.admin
+      ? ChoiceEdit<String>(
+          canRemove: (id) => id != 'hongguo',
+          onRemove: (id) async {
+            await store.setSourceEnabled(id, false);
+            if (store.source == id) await store.setSource('hongguo');
+          },
+          onReorder: (ids) => store.setSourceOrder(ids),
+        )
+      : null;
   final value = await showChoicePanel<String>(
     context: anchor,
     title: tr('全部站源'),
@@ -17,6 +27,7 @@ Future<void> pickSource(BuildContext anchor, LocalStore store) async {
     ],
     selected: store.source,
     grid: ChoiceGrid.sources,
+    edit: edit,
     action: store.profile.admin
         ? (
             label: tr('管理站源'),

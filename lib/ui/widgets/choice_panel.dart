@@ -46,6 +46,18 @@ class ChoiceGrid {
 
 typedef ChoiceAction = ({String label, IconData icon, VoidCallback onPressed});
 
+class ChoiceEdit<T> {
+  const ChoiceEdit({
+    required this.canRemove,
+    required this.onRemove,
+    required this.onReorder,
+  });
+
+  final bool Function(T value) canRemove;
+  final Future<void> Function(T value) onRemove;
+  final Future<void> Function(List<T> values) onReorder;
+}
+
 Future<T?> showChoicePanel<T>({
   required BuildContext context,
   required String title,
@@ -53,6 +65,7 @@ Future<T?> showChoicePanel<T>({
   required T? selected,
   required ChoiceGrid grid,
   ChoiceAction? action,
+  ChoiceEdit<T>? edit,
 }) {
   final form = AppScope.formFactorOf(context);
   final twoLine = options.any((option) => option.translate != null);
@@ -69,6 +82,7 @@ Future<T?> showChoicePanel<T>({
     twoLine: twoLine,
     columns: twoLine ? math.max(2, columns - 1) : columns,
     action: action,
+    edit: edit,
   );
   switch (form) {
     case FormFactor.phone:
@@ -139,7 +153,7 @@ Future<T?> showAnchoredPanel<T>({
   );
 }
 
-class _ChoicePanel<T> extends StatelessWidget {
+class _ChoicePanel<T> extends StatefulWidget {
   const _ChoicePanel({
     required this.form,
     required this.title,
@@ -148,6 +162,7 @@ class _ChoicePanel<T> extends StatelessWidget {
     required this.twoLine,
     required this.columns,
     required this.action,
+    this.edit,
   });
   final FormFactor form;
   final String title;
@@ -156,11 +171,125 @@ class _ChoicePanel<T> extends StatelessWidget {
   final bool twoLine;
   final int columns;
   final ChoiceAction? action;
+  final ChoiceEdit<T>? edit;
+
+  @override
+  State<_ChoicePanel<T>> createState() => _ChoicePanelState<T>();
+}
+
+class _ChoicePanelState<T> extends State<_ChoicePanel<T>>
+    with SingleTickerProviderStateMixin {
+  late List<ChoiceOption<T>> _options = [...widget.options];
+  late final AnimationController _wobble = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 320),
+  );
+  bool _editing = false;
+
+  @override
+  void dispose() {
+    _wobble.dispose();
+    super.dispose();
+  }
+
+  void _startEditing() {
+    if (_editing || widget.edit == null) return;
+    setState(() => _editing = true);
+    _wobble.repeat(reverse: true);
+  }
+
+  void _stopEditing() {
+    if (!_editing) return;
+    _wobble.stop();
+    setState(() => _editing = false);
+  }
+
+  Future<void> _remove(ChoiceOption<T> option) async {
+    final edit = widget.edit;
+    if (edit == null) return;
+    final previous = _options;
+    setState(
+      () => _options = [
+        for (final item in _options)
+          if (item.value != option.value) item,
+      ],
+    );
+    try {
+      await edit.onRemove(option.value);
+      await edit.onReorder([for (final item in _options) item.value]);
+    } catch (_) {
+      if (mounted) setState(() => _options = previous);
+    }
+  }
+
+  void _move(int from, int to) {
+    if (from == to || from < 0 || from >= _options.length) return;
+    setState(() {
+      final item = _options.removeAt(from);
+      _options.insert(to.clamp(0, _options.length), item);
+    });
+    widget.edit?.onReorder([for (final item in _options) item.value]);
+  }
+
+  Widget _cell(BuildContext context, int index) {
+    final option = _options[index];
+    final edit = widget.edit;
+    final cell = _ChoiceCell<T>(
+      option: option,
+      selected: option.value == widget.selected,
+      form: widget.form,
+      editing: _editing,
+      wobble: _wobble,
+      onTap: _editing ? null : () => Navigator.pop(context, option.value),
+      onLongPress: _editing ? null : _startEditing,
+      onRemove: edit != null && edit.canRemove(option.value)
+          ? () => _remove(option)
+          : null,
+    );
+    if (!_editing) return cell;
+    return DragTarget<int>(
+      onWillAcceptWithDetails: (details) => details.data != index,
+      onAcceptWithDetails: (details) => _move(details.data, index),
+      builder: (context, candidate, rejected) => LongPressDraggable<int>(
+        data: index,
+        feedback: _dragFeedback(context, option),
+        childWhenDragging: Opacity(opacity: 0.35, child: cell),
+        child: cell,
+      ),
+    );
+  }
+
+  Widget _dragFeedback(BuildContext context, ChoiceOption<T> option) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: Colors.transparent,
+      child: Container(
+        width: 150,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: colors.secondaryContainer,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Text(
+          option.label,
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: colors.onSecondaryContainer,
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final colors = Theme.of(context).colorScheme;
+    final form = widget.form;
     final television = form == FormFactor.television;
     final spacing = television ? 12.0 : 8.0;
     final header = Row(
@@ -170,7 +299,7 @@ class _ChoicePanel<T> extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                title,
+                widget.title,
                 style: (television ? text.headlineSmall : text.titleLarge)
                     ?.copyWith(
                       fontWeight: FontWeight.w700,
@@ -180,13 +309,15 @@ class _ChoicePanel<T> extends StatelessWidget {
                     ),
               ),
               Text(
-                tr('{0} 个', [options.length]),
+                tr('{0} 个', [_options.length]),
                 style: (television ? text.bodyMedium : text.bodySmall)
                     ?.copyWith(color: colors.onSurfaceVariant),
               ),
             ],
           ),
         ),
+        if (_editing)
+          TextButton(onPressed: _stopEditing, child: Text(tr('完成'))),
         if (form == FormFactor.phone)
           IconButton(
             tooltip: tr('关闭'),
@@ -216,12 +347,12 @@ class _ChoicePanel<T> extends StatelessWidget {
               child: GridView.builder(
                 shrinkWrap: true,
                 padding: EdgeInsets.all(television ? 12 : 6),
-                itemCount: options.length,
+                itemCount: _options.length,
                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: columns,
+                  crossAxisCount: widget.columns,
                   mainAxisSpacing: spacing,
                   crossAxisSpacing: spacing,
-                  mainAxisExtent: switch ((form, twoLine)) {
+                  mainAxisExtent: switch ((form, widget.twoLine)) {
                     (FormFactor.phone, false) => 44,
                     (FormFactor.phone, true) => 58,
                     (FormFactor.pad || FormFactor.window, false) => 36,
@@ -230,15 +361,11 @@ class _ChoicePanel<T> extends StatelessWidget {
                     (FormFactor.television, true) => 64,
                   },
                 ),
-                itemBuilder: (context, index) => _ChoiceCell<T>(
-                  option: options[index],
-                  selected: options[index].value == selected,
-                  form: form,
-                ),
+                itemBuilder: (context, index) => _cell(context, index),
               ),
             ),
           ),
-          if (action case final action?)
+          if (!_editing && widget.action != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: FocusRing(
@@ -246,10 +373,10 @@ class _ChoicePanel<T> extends StatelessWidget {
                 child: TextButton.icon(
                   onPressed: () {
                     Navigator.pop(context);
-                    action.onPressed();
+                    widget.action!.onPressed();
                   },
-                  icon: Icon(action.icon),
-                  label: Text(action.label),
+                  icon: Icon(widget.action!.icon),
+                  label: Text(widget.action!.label),
                 ),
               ),
             ),
@@ -264,10 +391,20 @@ class _ChoiceCell<T> extends StatelessWidget {
     required this.option,
     required this.selected,
     required this.form,
+    this.editing = false,
+    this.wobble,
+    this.onTap,
+    this.onLongPress,
+    this.onRemove,
   });
   final ChoiceOption<T> option;
   final bool selected;
   final FormFactor form;
+  final bool editing;
+  final Animation<double>? wobble;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final VoidCallback? onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -277,7 +414,7 @@ class _ChoiceCell<T> extends StatelessWidget {
       FormFactor.pad || FormFactor.window => 10.0,
       FormFactor.television => 14.0,
     };
-    return FocusRing(
+    final card = FocusRing(
       radius: radius,
       child: Material(
         color: selected ? colors.secondaryContainer : Colors.transparent,
@@ -291,7 +428,8 @@ class _ChoiceCell<T> extends StatelessWidget {
         child: InkWell(
           autofocus: selected,
           focusColor: Colors.transparent,
-          onTap: () => Navigator.pop(context, option.value),
+          onTap: onTap,
+          onLongPress: onLongPress,
           child: Semantics(
             selected: selected,
             child: Center(
@@ -332,6 +470,39 @@ class _ChoiceCell<T> extends StatelessWidget {
           ),
         ),
       ),
+    );
+    final stack = Stack(
+      clipBehavior: Clip.none,
+      children: [
+        card,
+        if (editing && onRemove != null)
+          Positioned(
+            top: 2,
+            right: 2,
+            child: GestureDetector(
+              onTap: onRemove,
+              child: Container(
+                width: 20,
+                height: 20,
+                decoration: BoxDecoration(
+                  color: colors.error,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(Icons.close_rounded, size: 14, color: colors.onError),
+              ),
+            ),
+          ),
+      ],
+    );
+    final animation = wobble;
+    if (!editing || animation == null) return stack;
+    return AnimatedBuilder(
+      animation: animation,
+      builder: (context, child) => Transform.rotate(
+        angle: (animation.value - 0.5) * 0.05,
+        child: child,
+      ),
+      child: stack,
     );
   }
 }
