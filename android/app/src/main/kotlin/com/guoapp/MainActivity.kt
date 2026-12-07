@@ -381,6 +381,10 @@ class MainActivity : FlutterActivity() {
         exoPlayer?.dispose()
         exoPlayer = ExoPlayerBridge(this, flutterEngine.dartExecutor.binaryMessenger, flutterEngine.renderer)
         lifecycleChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "duanju/lifecycle")
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            ExoSurfaceViewFactory.VIEW_TYPE,
+            ExoSurfaceViewFactory { exoPlayer },
+        )
         deviceChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "duanju/device")
             .also { channel ->
                 channel.setMethodCallHandler { call, result ->
