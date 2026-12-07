@@ -185,6 +185,10 @@ class _ChoicePanelState<T> extends State<_ChoicePanel<T>>
     duration: const Duration(milliseconds: 320),
   );
   bool _editing = false;
+  final GlobalKey _gridKey = GlobalKey();
+  int? _dragIndex;
+  Offset? _dragOffset;
+  Offset? _dragPosition;
 
   @override
   void dispose() {
@@ -222,66 +226,146 @@ class _ChoicePanelState<T> extends State<_ChoicePanel<T>>
     }
   }
 
-  void _move(int from, int to) {
-    if (from == to || from < 0 || from >= _options.length) return;
+  double _cellExtent() => switch ((widget.form, widget.twoLine)) {
+    (FormFactor.phone, false) => 44,
+    (FormFactor.phone, true) => 58,
+    (FormFactor.pad || FormFactor.window, false) => 36,
+    (FormFactor.pad || FormFactor.window, true) => 50,
+    (FormFactor.television, false) => 48,
+    (FormFactor.television, true) => 64,
+  };
+
+  void _reorderLocal(int from, int to) {
     setState(() {
       final item = _options.removeAt(from);
       _options.insert(to.clamp(0, _options.length), item);
     });
+  }
+
+  void _commitOrder() {
     widget.edit?.onReorder([for (final item in _options) item.value]);
   }
 
   Widget _cell(BuildContext context, int index) {
     final option = _options[index];
-    final edit = widget.edit;
-    final cell = _ChoiceCell<T>(
+    return _ChoiceCell<T>(
       option: option,
       selected: option.value == widget.selected,
       form: widget.form,
-      editing: _editing,
-      wobble: _wobble,
-      onTap: _editing ? null : () => Navigator.pop(context, option.value),
-      onLongPress: _editing ? null : _startEditing,
-      onRemove: edit != null && edit.canRemove(option.value)
-          ? () => _remove(option)
-          : null,
-    );
-    if (!_editing) return cell;
-    return DragTarget<int>(
-      onWillAcceptWithDetails: (details) => details.data != index,
-      onAcceptWithDetails: (details) => _move(details.data, index),
-      builder: (context, candidate, rejected) => LongPressDraggable<int>(
-        data: index,
-        feedback: _dragFeedback(context, option),
-        childWhenDragging: Opacity(opacity: 0.35, child: cell),
-        child: cell,
-      ),
+      onTap: () => Navigator.pop(context, option.value),
+      onLongPress: _startEditing,
     );
   }
 
-  Widget _dragFeedback(BuildContext context, ChoiceOption<T> option) {
-    final colors = Theme.of(context).colorScheme;
-    return Material(
-      color: Colors.transparent,
-      child: Container(
-        width: 150,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          color: colors.secondaryContainer,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Text(
-          option.label,
-          textAlign: TextAlign.center,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: colors.onSecondaryContainer,
+  Widget _editableGrid(BuildContext context) {
+    final television = widget.form == FormFactor.television;
+    final spacing = television ? 12.0 : 8.0;
+    final padding = television ? 12.0 : 6.0;
+    final extent = _cellExtent();
+    final columns = widget.columns;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cellWidth =
+            (constraints.maxWidth - padding * 2 - spacing * (columns - 1)) /
+            columns;
+        final rows = (_options.length + columns - 1) ~/ columns;
+        final height = rows * (extent + spacing) - spacing + padding * 2;
+        int indexAt(Offset local) {
+          final row = ((local.dy - padding) / (extent + spacing))
+              .floor()
+              .clamp(0, rows - 1);
+          final col = ((local.dx - padding) / (cellWidth + spacing))
+              .floor()
+              .clamp(0, columns - 1);
+          return (row * columns + col).clamp(0, _options.length - 1);
+        }
+
+        Widget cell(int index) {
+          final option = _options[index];
+          final dragging = _dragIndex == index && _dragPosition != null;
+          final offset = _dragOffset ?? Offset(cellWidth / 2, extent / 2);
+          final left = dragging
+              ? _dragPosition!.dx - offset.dx
+              : padding + (index % columns) * (cellWidth + spacing);
+          final top = dragging
+              ? _dragPosition!.dy - offset.dy
+              : padding + (index ~/ columns) * (extent + spacing);
+          final content = _ChoiceCell<T>(
+            option: option,
+            selected: option.value == widget.selected,
+            form: widget.form,
+            editing: true,
+            wobble: _wobble,
+            onRemove: widget.edit?.canRemove(option.value) == true
+                ? () => _remove(option)
+                : null,
+          );
+          return AnimatedPositioned(
+            key: ValueKey(option.value),
+            duration: dragging
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
+            left: left,
+            top: top,
+            width: cellWidth,
+            height: extent,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onLongPressStart: (details) {
+                final box =
+                    _gridKey.currentContext?.findRenderObject() as RenderBox?;
+                setState(() {
+                  _dragIndex = index;
+                  _dragOffset = details.localPosition;
+                  _dragPosition = box?.globalToLocal(details.globalPosition);
+                });
+              },
+              onLongPressMoveUpdate: (details) {
+                final current = _dragIndex;
+                if (current == null) return;
+                final box =
+                    _gridKey.currentContext?.findRenderObject() as RenderBox?;
+                if (box == null) return;
+                final local = box.globalToLocal(details.globalPosition);
+                final target = indexAt(local);
+                setState(() => _dragPosition = local);
+                if (target != current) {
+                  _reorderLocal(current, target);
+                  _dragIndex = target;
+                }
+              },
+              onLongPressEnd: (_) {
+                setState(() {
+                  _dragIndex = null;
+                  _dragOffset = null;
+                  _dragPosition = null;
+                });
+                _commitOrder();
+              },
+              child: dragging
+                  ? Material(
+                      color: Colors.transparent,
+                      elevation: 10,
+                      borderRadius: BorderRadius.circular(12),
+                      child: Transform.scale(scale: 1.05, child: content),
+                    )
+                  : content,
+            ),
+          );
+        }
+
+        return SingleChildScrollView(
+          child: SizedBox(
+            height: height,
+            child: Stack(
+              key: _gridKey,
+              clipBehavior: Clip.none,
+              children: [for (var i = 0; i < _options.length; i++) cell(i)],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -344,25 +428,20 @@ class _ChoicePanelState<T> extends State<_ChoicePanel<T>>
               padding: EdgeInsets.only(
                 right: form == FormFactor.phone ? 12 : 0,
               ),
-              child: GridView.builder(
-                shrinkWrap: true,
-                padding: EdgeInsets.all(television ? 12 : 6),
-                itemCount: _options.length,
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: widget.columns,
-                  mainAxisSpacing: spacing,
-                  crossAxisSpacing: spacing,
-                  mainAxisExtent: switch ((form, widget.twoLine)) {
-                    (FormFactor.phone, false) => 44,
-                    (FormFactor.phone, true) => 58,
-                    (FormFactor.pad || FormFactor.window, false) => 36,
-                    (FormFactor.pad || FormFactor.window, true) => 50,
-                    (FormFactor.television, false) => 48,
-                    (FormFactor.television, true) => 64,
-                  },
-                ),
-                itemBuilder: (context, index) => _cell(context, index),
-              ),
+              child: _editing
+                  ? _editableGrid(context)
+                  : GridView.builder(
+                      shrinkWrap: true,
+                      padding: EdgeInsets.all(television ? 12 : 6),
+                      itemCount: _options.length,
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: widget.columns,
+                        mainAxisSpacing: spacing,
+                        crossAxisSpacing: spacing,
+                        mainAxisExtent: _cellExtent(),
+                      ),
+                      itemBuilder: (context, index) => _cell(context, index),
+                    ),
             ),
           ),
           if (!_editing && widget.action != null)
